@@ -49,11 +49,16 @@ function ensureStewardAgent() {
   return result?.agent || null;
 }
 
-// Full capability: every non-internal built-in group + runtime skill loading
-// + all connected MCP servers, resolved fresh at invocation time.
+// Full non-colony capability: every general built-in group + runtime skill
+// loading + all connected MCP servers. Colony-only groups (`colony_tools`,
+// `protocol`, `github`) are excluded because Steward runs outside a colony and
+// those 19 tools always fail outside a colony context.
 function stewardToolGroups() {
-  const internal = new Set(['delegation', 'protocol_worker', 'sandbox_files', 'colony_operator']);
-  const builtin = Object.keys(builtInToolCatalog()).filter(g => !internal.has(g));
+  const excluded = new Set([
+    'delegation', 'protocol_worker', 'sandbox_files', 'colony_operator',
+    'colony_tools', 'protocol', 'github',
+  ]);
+  const builtin = Object.keys(builtInToolCatalog()).filter(g => !excluded.has(g));
   let mcp = [];
   try {
     mcp = mcpManager.getStatus().filter(s => s.connected).map(s => `mcp:${s.id}`);

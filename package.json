@@ -22,6 +22,7 @@
     "@ai-sdk/anthropic": "^3.0.81",
     "@ai-sdk/google": "^3.0.80",
     "@ai-sdk/openai": "^3.0.67",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@ngrok/ngrok": "^1.7.0",
     "ai": "^6.0.194",
     "ai-sdk-ollama": "^3.8.4",

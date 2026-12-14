@@ -44,6 +44,7 @@ function makeDeps(overrides = {}) {
     getToolDefinitions: () => [],
     executeTool: async (name, args) => { calls.executeTool.push({ name, args }); return { output: 'tool-ran' }; },
     saveSession: (agentId, sid, saveable) => { calls.saveSession.push({ agentId, sid, saveable }); },
+    getSession: () => null,
     newSessionId: () => 'sess-new',
     readMemory: () => '',
     readShared: () => '',
@@ -168,9 +169,12 @@ describe('runChatLoop — tool loop', () => {
     // executeTool got the parsed args + agentId
     assert.deepEqual(calls.executeTool[0], { name: 'shell', args: { cmd: 'ls' } });
 
-    // saved session is the clean history + final answer (no tool role / no partials)
+    // saved session is now a lossless transcript (user + tool_call assistant + tool result + final answer)
     const saveable = calls.saveSession[0].saveable;
-    assert.deepEqual(saveable.map(m => [m.role, m.content]), [['user', 'hi'], ['assistant', 'All done']]);
+    assert.deepEqual(saveable.map(m => m.role), ['user', 'assistant', 'tool', 'assistant']);
+    assert.equal(saveable[0].content, 'hi');
+    assert.equal(saveable[2].name, 'shell');
+    assert.equal(saveable[3].content, 'All done');
   });
 
   it('parses tool-call arguments delivered as a JSON string', async () => {

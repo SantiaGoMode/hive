@@ -41,7 +41,7 @@ describe('runMigrations (initialized app DB)', () => {
     ];
     db.prepare('INSERT INTO colonies (id, goal, model, status, log) VALUES (?, ?, ?, ?, ?)')
       .run(runId, 'Legacy migration test', 'test-model', 'done', JSON.stringify(entries));
-    db.prepare('DELETE FROM schema_migrations WHERE version=?').run(LATEST_VERSION);
+    db.prepare('DELETE FROM schema_migrations WHERE version=?').run(27);
     try {
       const result = runMigrations(db);
       assert.equal(result.version, LATEST_VERSION);

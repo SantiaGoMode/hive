@@ -107,10 +107,12 @@ function getSharedPath(hivePath) {
   return path.join(base, 'shared', 'SHARED.md');
 }
 
+const { capInjectedText } = require('../contextManager');
+
 function readShared(hivePath) {
   const p = getSharedPath(hivePath);
   if (!fs.existsSync(p)) return '';
-  return fs.readFileSync(p, 'utf8').trim();
+  return capInjectedText(fs.readFileSync(p, 'utf8').trim(), undefined, 'shared blackboard');
 }
 
 function writeShared(content, hivePath) {
@@ -125,7 +127,7 @@ function readMemory(workspace) {
   if (!workspace) return '';
   const p = path.join(workspace, 'MEMORY.md');
   if (!fs.existsSync(p)) return '';
-  return fs.readFileSync(p, 'utf8').trim();
+  return capInjectedText(fs.readFileSync(p, 'utf8').trim(), undefined, 'agent memory');
 }
 
 // ── Non-streaming agent loop (used by ask_agent) ──────────────────────────────

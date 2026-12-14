@@ -616,6 +616,43 @@ const MIGRATIONS = [
       db.prepare("UPDATE colonies SET log='[]' WHERE COALESCE(log, '[]') <> '[]'").run();
     },
   },
+  {
+    version: 28,
+    name: 'lossless sqlite chat sessions and messages',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS chat_sessions (
+          id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          title TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          total_input_tokens INTEGER DEFAULT 0,
+          total_output_tokens INTEGER DEFAULT 0,
+          total_cached_tokens INTEGER DEFAULT 0,
+          PRIMARY KEY (agent_id, id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_chat_sessions_agent_updated ON chat_sessions(agent_id, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS chat_messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          agent_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          role TEXT NOT NULL,
+          content TEXT NOT NULL DEFAULT '',
+          thinking TEXT,
+          tool_calls_json TEXT,
+          tool_call_id TEXT,
+          tool_name TEXT,
+          stats_json TEXT,
+          timestamp INTEGER NOT NULL,
+          FOREIGN KEY (agent_id, session_id) REFERENCES chat_sessions(agent_id, id) ON DELETE CASCADE
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_session_seq ON chat_messages(agent_id, session_id, seq);
+      `);
+    },
+  },
 ];
 
 const LATEST_VERSION = MIGRATIONS.reduce((max, m) => Math.max(max, m.version), 0);

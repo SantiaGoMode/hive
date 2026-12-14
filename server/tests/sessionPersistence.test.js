@@ -65,22 +65,26 @@ function callRoute(method, routePath, { params = {}, query = {}, body = {} } = {
 }
 
 describe('session writer and reader persistence', () => {
-  it('saves sessions in the agent workspace used by the reader', () => {
+  it('saves lossless sessions in SQLite and reads them back with display messages and transcript', () => {
     const { id, workspace } = createAgent('session-agent-a');
 
     saveSession(id, 'session-one', [
       { role: 'user', content: 'remember the blue notebook', timestamp: 1000 },
-      { role: 'assistant', content: 'Saved that detail.', timestamp: 1001 },
+      { role: 'assistant', content: 'Saved that detail.', thinking: 'Noting notebook.', timestamp: 1001, stats: { input_tokens: 40, output_tokens: 12, cached_input_tokens: 20 } },
     ]);
 
-    const expectedFile = path.join(workspace, 'sessions', 'session-one.jsonl');
     assert.equal(getSessionsDir(id), path.join(workspace, 'sessions'));
-    assert.ok(fs.existsSync(expectedFile), 'session file should be written under agent.workspace/sessions');
 
     const full = getSession(id, 'session-one');
     assert.equal(full.id, 'session-one');
     assert.equal(full.message_count, 2);
+    assert.equal(full.total_input_tokens, 40);
+    assert.equal(full.total_output_tokens, 12);
+    assert.equal(full.total_cached_tokens, 20);
     assert.deepEqual(full.messages.map(m => m.content), ['remember the blue notebook', 'Saved that detail.']);
+    assert.equal(full.messages[1].thinking, 'Noting notebook.');
+    assert.equal(full.messages[0].timestamp, 1000);
+    assert.equal(full.transcript.length, 2);
 
     const list = listSessions(id);
     assert.equal(list.length, 1);
@@ -88,14 +92,13 @@ describe('session writer and reader persistence', () => {
     assert.equal(list[0].preview, 'remember the blue notebook');
   });
 
-  it('deletes persisted session files', () => {
-    const { id, workspace } = createAgent('session-agent-delete');
+  it('deletes persisted sessions from SQLite', () => {
+    const { id } = createAgent('session-agent-delete');
     saveSession(id, 'delete-me', [{ role: 'user', content: 'temporary chat' }]);
 
     deleteSession(id, 'delete-me');
 
     assert.equal(getSession(id, 'delete-me'), null);
-    assert.equal(fs.existsSync(path.join(workspace, 'sessions', 'delete-me.jsonl')), false);
   });
 
   it('searches across all agent workspaces and can be scoped to one agent', () => {
@@ -177,21 +180,22 @@ describe('session routes', () => {
 });
 
 describe('websocket session serialization', () => {
-  it('keeps only chat messages and stores text attachment content for persistence', () => {
+  it('preserves lossless user, assistant, and tool turns plus original timestamps', () => {
     const saveable = buildSaveableMessages([
       { role: 'system', content: 'do not persist' },
       { role: 'user', content: [
         { type: 'text', text: 'hello' },
         { type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } },
         { type: 'text', text: 'attached notes' },
-      ] },
-      { role: 'assistant', content: 'prior answer' },
-      { role: 'tool', content: 'tool payload' },
+      ], timestamp: 100 },
+      { role: 'assistant', content: 'prior answer', thinking: 'checked', timestamp: 200 },
+      { role: 'tool', content: 'tool payload', tool_call_id: 'c1', name: 'shell', timestamp: 300 },
     ], 'final answer', 1234);
 
     assert.deepEqual(saveable, [
-      { role: 'user', content: 'hello\nattached notes', timestamp: 1234 },
-      { role: 'assistant', content: 'prior answer', timestamp: 1234 },
+      { role: 'user', content: 'hello\nattached notes', timestamp: 100 },
+      { role: 'assistant', content: 'prior answer', thinking: 'checked', timestamp: 200 },
+      { role: 'tool', content: 'tool payload', tool_call_id: 'c1', name: 'shell', timestamp: 300 },
       { role: 'assistant', content: 'final answer', timestamp: 1234 },
     ]);
   });
