@@ -38,12 +38,12 @@ Existing conversation messages remain in their sessions. A new system prompt app
 | Agent loses early context | Raise Context Window; shorten memory/history | Treating Max Tokens as input capacity |
 | Agent ignores a procedure | Assign the relevant skill or shorten the prompt | Repeating the same text in prompt and memory |
 | Tool is unavailable | Enable its tool group or MCP server | Telling the model to pretend it used it |
-| Small model becomes confused | Reduce prompt, memory, tools, and upstream payload | Only lowering `num_ctx` |
-| Cloud spending must stop | Set a gateway budget | Assuming a prompt is a spending control |
+| Small model becomes confused | Reduce prompt, memory, tools, and upstream payload | Only lowering context window |
+| Cloud spending must stay bounded | Use provider-side spend caps or local Ollama models for frequent runs | Assuming a prompt is a spending control |
 
-## Edit identity without changing behavior
+## Edit identity and personality
 
-Name, Role, and Avatar Color are presentation and selection fields. Renaming an agent does not rewrite its system prompt. If the prompt identifies the agent by an old name or role, update it separately.
+Name, Role, and Avatar Color are presentation and selection fields. Renaming an agent does not rewrite its system prompt. **Personality & Working Style** is injected alongside the system prompt to shape voice and collaboration habits without cluttering core instructions.
 
 ## Change models
 
@@ -78,14 +78,14 @@ For an agent with Sandbox enabled:
 
 Select the download icon on an agent card. Hive exports an `.agent.json` file containing:
 
-- name and role
+- name, role, and personality
 - model
 - avatar color
 - temperature, output limit, and context window
 - system prompt
-- tool selection
+- tool and skill selection
 
-Memory, chat sessions, workspace files, gateway keys, and Staff history are not included.
+Memory, chat sessions, workspace files, and Staff history are not included.
 
 ## Import an agent
 

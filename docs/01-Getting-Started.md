@@ -21,11 +21,10 @@ All of Hive's persistent state lives in the `~/.hive/` directory in your user's 
 
 ```text
 ~/.hive/
-├── hive.db                # SQLite database (Settings, Models, API Keys) [chmod 0600]
+├── hive.db                # SQLite database (agents, staff, lossless chat transcripts, settings, keys) [chmod 0600]
 ├── auth_token             # Auto-generated UI login token [chmod 0600]
 ├── agents/
 │   └── {agent_id}/
-│       ├── sessions/      # JSONL files containing chat history
 │       └── MEMORY.md      # Markdown file persisting agent context
 └── shared/
     └── SHARED.md          # Blackboard file for Colony cross-agent communication
@@ -36,22 +35,21 @@ All of Hive's persistent state lives in the `~/.hive/` directory in your user's 
 
 ---
 
-## 2. API Keys vs. LiteLLM Gateway
+## 2. Local Models & Cloud API Keys
 
-Hive provides two ways to connect to cloud models (Anthropic, OpenAI, Gemini).
+Hive is local-first with [Ollama](https://ollama.com) and supports frontier cloud providers (Anthropic, OpenAI, Google Gemini) natively — no proxy or gateway required.
 
 ### Method A: Local Database (Default)
-In the Hive UI, navigate to **Settings -> Model Providers** and paste your API keys. 
-- These are saved directly to `~/.hive/hive.db`.
-- The keys are masked in the UI but exist in cleartext in the SQLite file.
-- **Override:** You can override DB keys by passing them as environment variables (e.g., `ANTHROPIC_API_KEY=sk-... npm start`). Environment variables *always* win over DB settings.
+In the Hive UI, navigate to **Settings → Cloud Providers** and paste your API keys.
+- Keys are saved directly to `~/.hive/hive.db` (`chmod 0600`).
+- Keys are masked in the UI and never returned in cleartext by the API.
+- **Override:** Process environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) *always* win over DB settings.
 
-### Method B: LiteLLM Gateway (Advanced)
-If you want to keep provider keys out of the Node.js process entirely, use the provided Docker-based LiteLLM gateway.
-1. The Gateway runs on `127.0.0.1` and holds the real `OPENAI_API_KEY`, etc.
-2. Hive is launched with a single `LLM_GATEWAY_KEY`.
-3. Hive authenticates to the gateway; the gateway proxies requests to the provider.
-4. **Benefit:** This enables spend limits, caching, and fallback aliases (e.g., routing `gateway/hive-coding` to Claude 3.5 Sonnet, and falling back to GPT-4o on failure).
+### Method B: Environment References (`env:NAME`)
+If you prefer not to store raw API keys in SQLite:
+1. Store `env:ANTHROPIC_API_KEY` (or any env var name) in Settings instead of the raw key.
+2. Inject the real secret from your shell, OS keychain, or deployment secret manager at launch.
+3. Hive resolves `env:` references only in memory when making provider calls.
 
 ---
 
@@ -68,8 +66,7 @@ Hive behavior is heavily driven by process environment variables. These can be s
 | `HIVE_MUTATION_RATE_LIMIT` | `60` | Max number of mutating (POST/PUT/DELETE) requests allowed per window. |
 | `HIVE_MUTATION_RATE_WINDOW_MS` | `60000` | The window in milliseconds for the rate limit. |
 | `HIVE_MAX_TRIGGERED_COLONY_RUNS` | `2` | Number of concurrent Colony runs allowed to be triggered by Webhooks to prevent runaway costs. |
-| `LLM_GATEWAY_URL` | *None* | Used alongside `LLM_GATEWAY_KEY` to route traffic through LiteLLM. |
-| `LLM_GATEWAY_KEY` | *None* | The key Hive presents to the gateway. **Required once the LiteLLM master key is enabled** (set it to the same value) — without it, gateway calls get HTTP 401 and the spend panel shows zeros. See `gateway/README.md` → "Spend tracking & budgets". |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` | *None* | Optional native cloud provider API keys (take precedence over database settings). |
 
 ---
 

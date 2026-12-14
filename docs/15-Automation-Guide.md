@@ -62,7 +62,7 @@ For a schedule, select a preset or cron expression and confirm the host timezone
 - Keep sandbox networking off unless the target needs it.
 - Set concurrency to match host capacity.
 
-Use a gateway budget for cloud agents when a hard spend ceiling matters. A model prompt is not an enforcement mechanism.
+Set provider-side spending caps or prefer local Ollama models for frequent schedules when a hard spend ceiling matters. A model prompt is not an enforcement mechanism.
 
 ## Operate it
 

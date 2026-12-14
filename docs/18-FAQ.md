@@ -10,7 +10,7 @@ previous_label: Troubleshooting
 
 ## Can Hive run without a cloud account?
 
-Yes. Run Ollama locally and choose local models. Cloud providers and LiteLLM are optional.
+Yes. Run Ollama locally and choose local models. Frontier cloud providers (Anthropic, OpenAI, Gemini) are completely optional.
 
 ## Where does Hive store data?
 
@@ -34,7 +34,7 @@ Yes. Each profile can have a preferred model. A Colony launch model plan may ove
 
 ## Does Hive support OpenAI, Anthropic, and Gemini?
 
-Yes, using your own API keys. Hive also supports Ollama and an optional LiteLLM gateway.
+Yes, natively using your own API keys (with Anthropic prompt caching/extended thinking, OpenAI reasoning models, and Gemini thinkingConfig). Hive also runs completely offline with Ollama.
 
 ## Does Hive support MCP?
 
@@ -54,7 +54,7 @@ Not currently. macOS and Linux artifacts are published. Windows packaging can be
 
 ## How are secrets stored?
 
-Hive can store masked provider settings locally or resolve `env:NAME` references at runtime. For stronger isolation, keep provider keys in a LiteLLM gateway.
+Hive stores masked provider settings in a `0600` SQLite database (`~/.hive/hive.db`) or resolves `env:NAME` references purely in memory at runtime.
 
 ## How do I back up Hive?
 

@@ -38,7 +38,7 @@ Do not bypass macOS quarantine if Gatekeeper rejects a production build. Confirm
 
 ## Run from source
 
-You need Node.js 22 or newer. Ollama is recommended for local models; Docker is optional but required for container sandboxes and the LiteLLM gateway.
+You need Node.js 22 or newer. Ollama is recommended for local models; Docker is optional and required only for isolated container sandboxes.
 
 ```bash
 git clone https://github.com/SantiaGoMode/hive.git
@@ -69,7 +69,7 @@ Open `http://localhost:3001`.
 Hive checks for these during setup and exposes only the capabilities that are available:
 
 - `ollama` for local inference
-- Docker for isolated sandboxes and the optional gateway
+- Docker for isolated agent sandboxes
 - `git` and `gh` for repository and GitHub work
 - `npx` and `uvx` for MCP servers distributed through Node or Python
 

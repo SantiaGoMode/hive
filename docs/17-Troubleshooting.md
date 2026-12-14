@@ -33,8 +33,7 @@ Hive’s setup readiness check requires Ollama to be reachable; it does not requ
 
 - Confirm the correct provider key is present.
 - Remember that environment values override stored settings.
-- Check the model prefix (`anthropic/`, `openai/`, `gemini/`, or `gateway/`).
-- For LiteLLM, verify both `LLM_GATEWAY_URL` and `LLM_GATEWAY_KEY`.
+- Check the model prefix (`anthropic/`, `openai/`, or `gemini/`).
 - Restart Hive after changing launch environment variables.
 
 ## A sandbox tool cannot reach the internet

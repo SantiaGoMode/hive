@@ -46,7 +46,16 @@ Starting a new session does not clear agent memory.
 
 ## Search history
 
-On **Agents**, switch search to **History** and search conversation content. Selecting a result opens the matching agent and session. Normal agent search instead matches agent name, description, or model.
+On **Agents**, switch search to **History** and search conversation content. Selecting a result opens the matching agent and session. Normal agent search matches agent name, role, personality, description, skills, or model.
+
+## Lossless SQLite transcripts & automatic compaction
+
+Hive persists full chat transcripts — including reasoning blocks, tool calls, tool results, and token stats — transactionally in SQLite (`chat_sessions` / `chat_messages`). When a long conversation approaches the agent's context budget:
+
+- At **65%**, Hive micro-compacts older verbose tool outputs into compact references.
+- At **80%**, Hive summarizes earlier turns into a structured continuation summary while preserving recent turns verbatim and keeping the complete uncompacted transcript in SQLite.
+
+You can audit saved sessions for tool-error rates, duplicate loops, or token pressure at any time with `npm run eval -- --replay-db`.
 
 ## Control context
 

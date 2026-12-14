@@ -29,46 +29,21 @@ The `development_team` recipe consists of highly tuned prompts and specific tool
 
 ---
 
-## 1b. The Recipe Catalog
+## 1b. Focused Team Catalog
 
-Beyond `development_team`, Hive ships a catalog of presets (defined in `server/lib/recipeCatalog.js`) grouped by category. All of them appear dynamically in the colony/team UI, seed staff profiles automatically, and are model-planned per role. Recipes marked **strict** run an enforced handoff chain (each role must hand off to the next in order; the run cannot complete until the chain is done). The rest are **lightweight**: the operator plans mission-specific steps and delegates by expertise.
+Hive ships **4 focused starter teams** plus an open-ended **Custom Auto** mode (defined in `server/lib/recipeRegistry.js` and `server/lib/recipeCatalog.js`). Every starter team automatically seeds durable Staff profiles with distinct names, personalities, skills, and role capabilities:
 
-**Engineering**
-- `code_review` *(strict)* — Review Lead → Implementation Reviewer → Test Reviewer → Security Reviewer → Review Synthesizer.
-- `incident_response` *(strict)* — Incident Commander → Evidence Collector → Root Cause Analyst → Fix Engineer → Verification Lead → Comms Scribe.
-- `docs_release` *(strict)* — Documentation Planner → Technical Writer → Changelog Curator → QA Editor → Publisher.
-- `security_review` *(strict)* — Threat Modeler → AppSec Reviewer → Dependency Auditor → Remediation Engineer → Security Signoff.
-- `refactor_migration` *(strict)* — Architect → Migration Planner → Refactor Engineer → Regression QA → Release Coordinator.
+1. **`development_team`** *(strict chain, writable git worktree)* — Business Analyst → Project Manager → UI/UX Designer → Software Developer → QA Engineer → DevOps Engineer → Project Manager.
+2. **`code_review`** *(strict fan-in, read-only repo mount)* — Review Lead, Implementation Reviewer, Test Reviewer, and Security Reviewer run independently and fan in to the Review Synthesizer. One blocked lens never invalidates the others.
+3. **`research_brief`** *(strict chain, artifact-only)* — Researcher → Source Critic → Synthesizer → Media Producer.
+4. **`business_strategy`** *(lightweight, artifact-only)* — Market Analyst, Competitive Analyst, Financial Modeler, Strategy Synthesizer, Executive Brief Writer.
+5. **`custom_auto`** *(adaptive)* — Open-ended mission where the orchestrator builds a custom plan and crew for your goal.
 
-**Research**
-- `research_brief` — Researcher, Source Critic, Synthesizer (founding recipe).
-- `data_analysis` — Data Analyst, Data Engineer, Statistician, Visualization Designer, Insight Synthesizer.
+Every role carries internal metadata (`capabilities`, `repo_access`, `network`, MCP categories, artifact expectations) that controls its model tier, read-only vs. writable repository access, sandbox egress, MCP attachment, and coding guidelines.
 
-**Business Strategy**
-- `product_discovery` — Market Researcher, Customer Researcher, Product Strategist, UX Prototyper, Opportunity Synthesizer.
-- `business_strategy` — Market Analyst, Competitive Analyst, Financial Modeler, Strategy Synthesizer, Executive Brief Writer.
-- `partnerships` — Partner Researcher, Strategic Fit Analyst, Deal Structurer, Risk Reviewer, Outreach Drafter.
-
-**Marketing**
-- `go_to_market_launch` *(strict)* — Market Analyst → Positioning Strategist → Campaign Planner → Sales Enablement Lead → Launch PM → Metrics Analyst.
-- `marketing_campaign` *(strict)* — Audience Researcher → Messaging Strategist → Channel Planner → Content Producer → Performance Analyst.
-- `content_marketing` — Editorial Strategist, SEO Researcher, Draft Writer, Editor, Distribution Planner.
-- `content_pipeline` — Brief Strategist, Researcher, Draft Writer, Editor, Publishing QA.
-
-**Sales**
-- `sales_enablement` *(strict)* — Buyer Researcher → Pitch Strategist → Objection Handler → Collateral Writer → Sales Coach.
-- `revenue_operations` *(strict)* — Funnel Analyst → CRM Ops Specialist → Sales Process Designer → Forecast Analyst → RevOps Synthesizer.
-
-**Customer**
-- `customer_success` *(strict)* — Account Researcher → Health Score Analyst → Playbook Designer → Escalation Coordinator → Renewal Strategist.
-- `support_operations` — Ticket Analyst, Knowledge Base Writer, Workflow Designer, Quality Reviewer, Support Ops Lead.
-
-**Operations**
-- `operations_improvement` *(strict)* — Process Mapper → Bottleneck Analyst → SOP Writer → Automation Scout → Operations PM.
-- `vendor_procurement` *(strict)* — Requirements Analyst → Vendor Researcher → Risk Reviewer → Cost Analyst → Recommendation Writer.
-- `hiring_pipeline` — Role Designer, Sourcing Strategist, Interview Architect, Candidate Ops Coordinator, Hiring Debrief Lead.
-
-Every role carries internal metadata (`capabilities`, `repo_access`, `network`, MCP categories, artifact expectations) that decides its model tier, whether the colony repo is mounted read-only or writable into its sandbox, whether it gets network egress, which MCP servers attach, and whether coding guidelines are injected. Business roles produce practical artifacts — briefs, campaign plans, SOPs, enablement kits, forecasts, playbooks, and executive summaries — without being treated as software engineers.
+### Isolated Git Worktrees & Crash Recovery
+- **Writable missions** (`development_team` with GitHub publish enabled) run in an isolated `git worktree` branch checkout rather than stashing or checking out branches in your live working directory, and clean up the worktree automatically when the run finishes.
+- **Durable recovery**: Interrupted missions reuse their persisted worker and orchestrator IDs on resume, and a background lease reaper automatically requeues abandoned jobs after crashes.
 
 ---
 

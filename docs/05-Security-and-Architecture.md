@@ -45,18 +45,19 @@ The Hive backend (`server/`) is protected against unauthorized access.
 Agents running code in the `sandbox` are highly restricted.
 See `server/lib/sandbox.js`.
 
+- **Non-Root User**: Containers run as an unprivileged `hive` user (`Node 22`, `Python 3`, `rg`, `fd`, `jq`).
 - **Network**: `network=none` by default. Agents cannot exfiltrate data or download malicious packages unless explicitly granted `HIVE_SANDBOX_NETWORK=bridge`.
-- **Capabilities**: Docker containers are run with `--cap-drop=ALL` and `no-new-privileges`.
-- **Resource Limits**: Configurable memory and CPU limits prevent fork-bombs or memory leaks from crashing the host machine.
-- **Path Confinement**: The sandbox is mounted specifically to `/workspace`. It cannot access the host filesystem outside of this mount.
+- **Capabilities & Ports**: Containers run with `--cap-drop=ALL`, `no-new-privileges`, and loopback-only port bindings (`127.0.0.1`).
+- **Resource Limits**: Memory (`--memory=1g --memory-swap=1g`) and CPU caps prevent fork-bombs or memory leaks from crashing the host machine.
+- **Path & Mount Confinement**: The sandbox is mounted strictly to `/workspace`. Read-only mounts reject both tool-level edits and REST file writes; writable Colony runs execute inside isolated `git worktree` checkouts.
 
 ---
 
-## 4. The LiteLLM Gateway
+## 4. Harness Isolation & Evaluation
 
-For enterprise or multi-user setups, the bundled LiteLLM gateway (found in `gateway/`) provides the ultimate layer of control.
+Hive routes both interactive chat and headless Colony/Pipeline/Schedule execution through a single unified execution engine (`server/lib/agentLoop.js`):
 
-By proxying all requests through LiteLLM:
-1. **Spend Limits**: You can enforce hard USD caps on individual agents via virtual keys.
-2. **Failover**: Ensure reliable Colony runs by routing through `gateway/hive-smart`, which will seamlessly fallback to another model if the primary API rate-limits or goes down.
-3. **Caching**: Identical prompt executions can be cached, significantly reducing costs and latency for repetitive agent tasks.
+1. **Tool Allowlists**: Every tool call (built-in and MCP) is checked against the agent's explicit allowlist before execution.
+2. **MCP Environment Scrubbing**: Stdio MCP servers launch with a minimal allowlisted environment (`buildSafeMcpEnv`) so host API keys and Hive tokens are never exposed to external MCP processes.
+3. **Context Compaction & Lossless Transcripts**: Long sessions stay within budget using two-stage compaction while persisting full reasoning and tool transcripts in SQLite (`chat_sessions` / `chat_messages`).
+4. **Offline Harness Evals**: Run `npm run eval` to verify tool enforcement, transcript replay, compaction, coding tools, and loop breakers, or `npm run eval -- --replay-db` to audit real chat sessions.

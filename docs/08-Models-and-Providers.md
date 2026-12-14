@@ -1,7 +1,7 @@
 ---
 layout: guide
 title: Models and providers
-description: Configure local Ollama models, cloud providers, and an optional LiteLLM gateway.
+description: Configure local Ollama models alongside native Anthropic, OpenAI, and Google Gemini providers.
 permalink: /docs/models-and-providers/
 section: Start here
 previous_url: /docs/getting-started/
@@ -10,7 +10,7 @@ next_url: /docs/configuration/
 next_label: Configuration
 ---
 
-Hive can run fully offline with Ollama, use provider APIs directly, or route model traffic through LiteLLM. Each agent and Staff profile can prefer a different model.
+Hive runs fully offline with Ollama and supports frontier cloud providers (Anthropic, OpenAI, Google Gemini) natively — no proxy or gateway required. Each agent and Staff profile can prefer a different model.
 
 ## Local models with Ollama
 
@@ -22,28 +22,17 @@ Hive can run fully offline with Ollama, use provider APIs directly, or route mod
 
 The default Ollama endpoint is `http://127.0.0.1:11434`. An unprefixed model ID is treated as an Ollama model. The setup check only requires a reachable Ollama service; you can pull a model afterward.
 
-## Direct cloud providers
+## Native cloud providers
 
-Configure provider keys in **Models** or at launch:
+Configure provider keys in **Settings → Cloud Providers** (or pass them via environment variables at launch):
 
-| Provider | Environment variable | Model prefix |
-|---|---|---|
-| Anthropic | `ANTHROPIC_API_KEY` | `anthropic/` |
-| OpenAI | `OPENAI_API_KEY` | `openai/` |
-| Gemini | `GEMINI_API_KEY` | `gemini/` |
+| Provider | Environment variable | Model prefix | Native v2 features |
+|---|---|---|---|
+| Anthropic | `ANTHROPIC_API_KEY` | `anthropic/` | Ephemeral prompt caching, extended thinking |
+| OpenAI | `OPENAI_API_KEY` | `openai/` | Reasoning models (`gpt-5*`, `o*`, `codex*`) with reasoning effort & summaries |
+| Google Gemini | `GEMINI_API_KEY` | `gemini/` | `thinkingConfig` & multi-turn thought preservation |
 
-Environment values take precedence over database values. Hive masks stored credentials in the UI and logs. Use an `env:VARIABLE_NAME` reference when you want configuration to name a secret without storing its value.
-
-## LiteLLM gateway
-
-The optional gateway centralizes provider keys, routing, failover, and spend controls. Set:
-
-```bash
-LLM_GATEWAY_URL=http://127.0.0.1:4000
-LLM_GATEWAY_KEY=your-revocable-key
-```
-
-Gateway model aliases use the `gateway/` prefix, such as `gateway/hive-smart` or `gateway/hive-coding`. Keep the gateway bound to localhost unless you deliberately secure a remote deployment.
+Environment values take precedence over database values. Hive masks stored credentials in the UI and logs. Use an `env:VARIABLE_NAME` reference when you want configuration to name a secret without storing its value in SQLite.
 
 ## Choosing models
 

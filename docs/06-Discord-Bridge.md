@@ -33,7 +33,7 @@ The full design lives in the repository's [Discord bridge specification](https:/
 ## Slash commands
 
 - `/hive setup` — bind channels, claim ownership (first run)
-- `/hive status` — uptime, running missions, gateway health
+- `/hive status` — uptime, running missions, provider & Ollama health
 - `/hive colonies` — roster with live status and queue depth
 - `/hive stop team:<name>` — stop a colony's running mission
 - `/hive new-session` — fresh conversation in the current channel/thread (sessions also roll after 24h idle)

@@ -28,9 +28,9 @@ See [Staff versus agents]({{ '/docs/staff/' | relative_url }}) if the distinctio
 1. Open **Agents**.
 2. Select **New Agent**.
 3. Leave **Staff profile** selected.
-4. Choose a profile. The preview shows its role key and default model.
+4. Choose a profile. The preview shows its role key, default model, personality, and assigned skills.
 5. In **Runtime model settings**, leave Model blank to inherit the Staff preference or select an override for this agent.
-6. Adjust temperature, reasoning, output limit, context window, or gateway budget if this runtime needs different settings.
+6. Adjust temperature, reasoning, output limit, or context window if this runtime needs different settings.
 7. Select **Create from staff**.
 
 Identity, prompt, tools, skills, and memory remain managed through Staff. If the profile already has an assigned agent, Hive synchronizes it instead of creating an unrelated duplicate.
@@ -43,32 +43,31 @@ Select **Manual** in the New Agent dialog. The editor has six tabs: **Identity**
 
 | Field | What it controls | Guidance |
 |---|---|---|
-| Name | Card name, chat identity, searches, and pipeline selectors | Use a job-oriented name such as `Release Notes Editor` |
-| Role | Professional label shown on the agent card | Describe responsibility, not personality |
+| Name | Card name, chat identity, searches, and pipeline selectors | Use a clear teammate or role name such as `Iris Morgan` or `Release Notes Editor` |
+| Role | Professional label shown on the agent card and chat header | Describe responsibility (e.g., `Research Analyst`, `Software Engineer`) |
+| Personality & Working Style | Voice, tone, and collaboration habits injected into every conversation | Shapes *how* the agent communicates without cluttering the core system prompt |
 | Avatar color | Visual distinction in the interface | Has no effect on behavior |
 
-Select **Use Template** to begin from Researcher, Coder, Writer, Analyst, or Secretary defaults. A template fills the description, color, tools, temperature, output limit, context window, and system prompt. It does not prevent later edits.
+Select **Use Template** to begin from named starter personas (Research Analyst, Software Engineer, Editorial Writer, Strategy & Data Analyst, or Executive Assistant). A template fills the role, personality, color, tools, temperature, output limit, context window, and system prompt. It does not prevent later edits.
 
 ### 2. Model
 
-Choose a configured model. Bare model names are local Ollama models; cloud and gateway models use prefixes such as `anthropic/`, `openai/`, `gemini/`, and `gateway/`.
+Choose a configured model. Bare model names are local Ollama models; native cloud models use prefixes `anthropic/`, `openai/`, and `gemini/`.
 
 | Parameter | Default | Meaning | When to change it |
 |---|---:|---|---|
-| Temperature | `0.7` | Sampling variability from `0` to `2` | Lower for extraction/code; raise for ideation and prose |
-| Show reasoning | Off | Streams reasoning for models that expose the capability | Enable only for a compatible model |
-| Max Tokens (`num_predict`) | `4096` | Maximum generated output per response | Raise for long code or reports; lower for short routine work |
-| Context Window (`num_ctx`) | `8192` | Model runtime context capacity | Raise for long prompts, memory, history, or large tool results |
-| Gateway budget | None | Hard USD cap through a dedicated LiteLLM key | Use for cloud-cost containment |
+| Temperature | `0.7` | Sampling variability from `0` to `2` | Lower for extraction/code; raise for ideation and prose (automatically omitted for reasoning models that forbid it) |
+| Show reasoning | Off | Enables extended thinking / reasoning streaming for supported models | Enable for Claude extended thinking, OpenAI reasoning models, Gemini thinking, or Ollama thinking models |
+| Max Output Tokens | `4096` | Maximum generated output per response | Raise for long code or reports; lower for short routine work |
+| Context Window | `32768` | Conversation token budget (`num_ctx` on Ollama & compaction threshold) | Raise up to `256k` for long sessions, memory, or large tool results |
 
-Open **Advanced model settings** to edit output, context, and budget.
+Open **Advanced model settings** to edit output and context window.
 
 Important behavior:
 
-- Max Tokens limits output, not input.
+- Max Output Tokens limits output, not input.
 - Hive ensures Ollama context is large enough to accommodate the requested output plus input headroom.
-- Context Window is runtime capacity, not an automatic summarizer. Hive does not pre-trim the system prompt, memory, history, or tool results simply because you lower it.
-- Changing a gateway budget causes Hive to mint a new per-agent gateway key on the next use.
+- When a session grows past 65% of the context budget, Hive micro-compacts older verbose tool outputs; at 80%, it summarizes earlier turns into a compact continuation block while keeping the full lossless transcript in SQLite.
 
 Suggested starting points:
 

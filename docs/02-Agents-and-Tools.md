@@ -21,22 +21,22 @@ An Agent in Hive is defined by a portable JSON structure (often saved as `.agent
 
 ```json
 {
-  "id": "dev_agent_01",
-  "name": "Software Developer",
-  "model": "anthropic/claude-3-5-sonnet-latest",
+  "name": "Sam Patel",
+  "persona_role": "Software Engineer",
+  "personality": "Pragmatic, dry humor. Verifies with tests before claiming done.",
+  "model": "anthropic/claude-sonnet-4-6",
   "system_prompt": "You are a senior software developer...",
-  "tools": ["sandbox", "memory", "github"],
-  "mcp_servers": ["local_fs_mcp"]
+  "skills": ["Code Review", "Debugging Methodology"],
+  "tools": ["sandbox", "memory"]
 }
 ```
 
 ### Models
 Model IDs are prefixed by their provider:
-- `anthropic/...`
-- `openai/...`
-- `gemini/...`
-- `gateway/...` (Routes through LiteLLM)
-- Unprefixed names (e.g., `llama3.1:8b`) are assumed to be local Ollama models.
+- `anthropic/...` (Native Anthropic — ephemeral prompt caching & extended thinking)
+- `openai/...` (Native OpenAI — reasoning support for `gpt-5*`, `o*`, `codex*`)
+- `gemini/...` (Native Google Gemini — `thinkingConfig` & thought preservation)
+- Unprefixed names (e.g., `qwen3:8b`, `llama3.1:8b`) are local Ollama models.
 
 ---
 
@@ -48,25 +48,28 @@ When an agent needs to execute code (via `shell` or `run_python`), Hive spins up
 > By default, `HIVE_SANDBOX_NETWORK=none`. This means `npm install`, `pip install`, and `curl` will hang or fail because the container has no internet access. To enable network access for package installations, set `HIVE_SANDBOX_NETWORK=bridge`.
 
 **Sandbox Specs:**
-- **Working Directory:** `/workspace` (Mounted to your target project folder).
-- **Installed Runtimes:** Node.js 20, Python 3.
-- **Security:** Containers run with `--cap-drop=ALL` and `no-new-privileges`. No system services (like PostgreSQL or Redis) are running inside the sandbox.
+- **Working Directory:** `/workspace` (Mounted to the agent's workspace or target repository/worktree).
+- **Installed Runtimes & CLI:** Node.js 22, Python 3, `ripgrep` (`rg`), `fd`, and `jq`.
+- **Security:** Containers run as non-root (`USER hive`) with `--cap-drop=ALL`, `no-new-privileges`, memory/swap caps (`1 GB`), loopback-only port bindings (`127.0.0.1`), and `network=none` by default.
 
 ---
 
 ## 3. Core Tool Groups
 
-Hive groups tools together. You assign a group to an agent to grant access to all tools within it.
+Hive groups tools together and enforces every agent's explicit tool allowlist at execution time.
 
 ### `sandbox` Tools
-Used for coding, testing, and file manipulation.
+Used for coding, searching, testing, and targeted file edits.
 
-- **`shell(command, timeout_seconds)`**: Executes bash commands. Output is capped at 8000 characters. Default timeout is 60s, max is 600s. 
-  - *Note:* Interactive commands are strictly prohibited. The command `npm audit fix --force` is hard-blocked at the system level to prevent accidental dependency tree destruction.
-- **`run_python(code, filename)`**: Executes arbitrary Python code. 
-- **`write_file(path, content)`**: Writes to `/workspace`.
-- **`read_file(path, lines)`**: Reads files. Crucial for agents to inspect existing code before modifying.
-- **`start_server(command, port)`**: Specifically designed to handle long-running processes (like `npm run dev`) which would otherwise trigger a `shell` timeout. It boots the server in the background and returns control.
+- **`read_file(path, start_line, end_line)`**: Windowed, line-numbered file reader (supports large files without truncating after the first chunk).
+- **`edit_file(path, old_string, new_string, replace_all)`**: Targeted search-and-replace editing with uniqueness verification, atomic writes, and unified diff output.
+- **`grep(pattern, path, glob)`**: Fast code search across `/workspace` (skips `.git` and `node_modules`).
+- **`glob(pattern, path)`**: File discovery including dotfiles (e.g., `.github/workflows/*.yml`).
+- **`write_file(path, content)`**: Writes or creates files in `/workspace`.
+- **`shell(command, timeout_seconds)`**: Executes bash commands with head+tail output truncation so both start and failure lines are preserved. Default timeout is 60s, max is 600s.
+  - *Note:* Interactive commands are prohibited and `npm audit fix --force` is hard-blocked to prevent dependency tree corruption.
+- **`run_python(code, filename)`**: Executes Python code inside the container.
+- **`start_server(command, port)`**: Boots long-running dev servers in the background with loopback-only port mapping (`127.0.0.1`).
 
 ### `memory` Tools
 - **`save_memory(fact)`**: Appends a specific string to the agent's `MEMORY.md` file in `~/.hive/agents/{id}/MEMORY.md`. The contents of this file are automatically injected into the agent's system prompt at the start of every session.
@@ -79,12 +82,12 @@ Used for coding, testing, and file manipulation.
 
 ## 4. MCP (Model Context Protocol)
 
-Hive natively supports the Model Context Protocol (MCP), allowing you to attach external tool servers to your agents.
+Hive integrates the official `@modelcontextprotocol/sdk` to attach external tool servers to your agents over **stdio** or **Streamable HTTP** (with SSE fallback), including cursor pagination and live `tools/list_changed` refresh.
 
 ### Adding an MCP Server
-1. Go to **Settings -> MCP Servers**.
-2. Define the transport (stdio or HTTP).
+1. Go to **Settings → MCP Servers**.
+2. Define the transport (`stdio` or `http`).
 3. **Command/Args**: e.g., `npx`, `-y`, `@modelcontextprotocol/server-filesystem`, `/path/to/expose`.
-4. **Environment Variables**: You can pass `env:MY_SECRET` to safely resolve secrets from the host Node.js process environment rather than storing them in the DB.
+4. **Environment Variables**: Pass `env:MY_SECRET` to safely resolve secrets at runtime. Stdio child processes receive a minimal scrubbed environment so unrelated host secrets are never leaked to MCP servers.
 
 Once configured, toggle the MCP server on for a specific agent in the Agent editing UI. The agent will immediately gain access to all tools exposed by that server.

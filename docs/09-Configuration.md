@@ -57,7 +57,7 @@ Enable sandbox network access only for tools that require it. Network access doe
 
 ## Providers and integrations
 
-Supported secret variables include `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `LLM_GATEWAY_URL`, `LLM_GATEWAY_KEY`, `DISCORD_BOT_TOKEN`, and `NGROK_AUTHTOKEN`.
+Supported secret variables include `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `DISCORD_BOT_TOKEN`, and `NGROK_AUTHTOKEN`.
 
 GitHub authentication resolves in this order: a stored Hive setting, `GITHUB_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN`, `GH_TOKEN`, then the active `gh` CLI token.
 

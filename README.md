@@ -24,7 +24,7 @@ With Hive, you can:
 - **Integrate Webhooks**: Trigger agent pipelines from external services.
 - **Use a Hive-native interface**: bee/hive branding, a custom packaged app icon, and honey-accented UI defaults.
 
-Hive prioritizes your privacy and security. By default, API keys are stored locally in a secure SQLite database. For even stronger isolation, Hive integrates optionally with a LiteLLM gateway to keep secret keys completely out of the agent sandbox.
+Hive prioritizes your privacy and security. Run completely offline with Ollama, or connect native frontier cloud providers (Anthropic, OpenAI, Gemini) directly using local SQLite secrets or `env:NAME` environment references — with strict per-agent tool allowlists and non-root Docker sandboxes.
 
 ---
 
@@ -38,18 +38,19 @@ Hive prioritizes your privacy and security. By default, API keys are stored loca
 - Review suggestions derived from tool errors, workarounds, blockers, user feedback, and rejected handoffs.
 - Inspect performance metrics, scorecards, interactions, and run history for every specialist.
 
-### 🤖 Custom Agents
-- Create specialized agents with distinct models, prompts, tool groups, and memory.
-- Real-time WebSocket streaming chat with markdown support.
+### 🤖 Custom Agents (Workday for Agents)
+- Create specialized agents with real names, roles, first-class **personality & working style**, models, skills, tool groups, and persistent memory.
+- Real-time WebSocket streaming chat with reasoning/thinking disclosures, markdown support, and lossless SQLite transcripts.
+- Two-stage automatic context compaction (micro-compaction + summary compaction) and head+tail tool-result budgeting for long sessions.
 - File attachments (text and images).
 - Persistent per-agent memory (`MEMORY.md`) maintained across sessions.
-- Export and import agents easily via `.agent.json` files.
-- Configure per-agent spend budgets (enforced by the optional gateway).
+- Export and import agents cleanly via `.agent.json` files.
 
 ### 🏢 Colony (Multi-Agent Missions)
-- Launch recipe-seeded crews (e.g., a full software development team: BA → PM → Designer → Developer → QA → DevOps).
-- An automated orchestrator plans the steps, delegates tasks via `ask_agent`, and verifies completion.
-- Features a shared blackboard, handoff ledger, and a live log of every tool call and inter-agent message.
+- Launch focused starter teams (**Development Team**, **Code Review Crew**, **Research Mission**, **Business Strategy Crew**) or open-ended **Custom Auto** missions.
+- An automated orchestrator plans steps, delegates tasks via `ask_agent`, and verifies completion against real workspace/git state.
+- Writable missions run in isolated `git worktree` checkouts instead of mutating your live working tree; read-only missions (like Code Review) enforce read-only mounts and fan-in review handoffs.
+- Features a shared blackboard, handoff ledger, periodic lease reaper for durable job recovery, and a live log of every tool call and inter-agent message.
 
 ### ⛓️ Pipelines
 - Chain agents where each step's output feeds directly into the next.
@@ -62,9 +63,9 @@ Hive prioritizes your privacy and security. By default, API keys are stored loca
 - Trigger agents from inbound webhooks, projecting request context directly into the agent's prompt.
 
 ### 🛠️ Tools & MCP (Model Context Protocol)
-- **Built-in Tools**: `agent_tools` (create/update/ask agents), `web_search`, `memory` (save_memory), `sandbox` (shell, run_python, file I/O, server management), and `colony_tools`.
-- **MCP Integration**: Connect any external MCP server via stdio or HTTP (e.g., filesystem, git, GitHub, Brave Search, PostgreSQL, Slack).
-- Environment variables are safely resolved at runtime.
+- **Built-in Tools**: `agent_tools` (create/update/ask agents), `web_search`, `memory` (save_memory), `sandbox` (windowed `read_file`, targeted `edit_file`, `grep`, `glob`, `shell`, `run_python`, server management), `media`, and `colony_tools`.
+- **MCP Integration**: Powered by the official `@modelcontextprotocol/sdk` supporting stdio and Streamable HTTP (with SSE fallback), cursor pagination, live tool refresh, and isolated child-process environments.
+- Every tool execution is enforced against the agent's explicit tool allowlist.
 
 ### 🎙️ Media Generation
 - Generate local images and speech through Hive's host-side `media` tool group.
@@ -73,9 +74,11 @@ Hive prioritizes your privacy and security. By default, API keys are stored loca
 - Media backends run outside the sandbox. Agents should call `generate_image` or `generate_speech` directly, not install Orpheus, SNAC, FLUX, torch, npm packages, or model files inside sandbox containers.
 
 ### 🧠 Models & Providers
-- Browse, pull, and delete local Ollama models with live progress tracking.
-- First-class support for cloud models (Anthropic, OpenAI, Gemini) via the [Vercel AI SDK](https://ai-sdk.dev).
-- Seamless failover routing when using the LiteLLM gateway capability aliases (`gateway/hive-smart`, `gateway/hive-coding`, etc.).
+- **Local-First (Ollama)**: Browse, pull, load/unload, and delete local Ollama models with live progress tracking and per-model tool capability detection.
+- **Native Frontier Cloud Providers**: First-class direct support via the [Vercel AI SDK](https://ai-sdk.dev) with provider-native capabilities:
+  - **Anthropic (`anthropic/…`)**: Ephemeral prompt caching and extended thinking.
+  - **OpenAI (`openai/…`)**: Reasoning model support (`gpt-5*`, `o*`, `codex*`) with reasoning effort & summaries.
+  - **Google Gemini (`gemini/…`)**: Native `thinkingConfig` and multi-turn thought preservation.
 
 ---
 
@@ -86,20 +89,18 @@ Hive is organized as a monorepo:
 - **`client/`**: React 19, Vite, Tailwind CSS, and Zustand frontend.
 - **`server/`**: Node.js, Express 5 backend with WebSocket (`ws`), Server-Sent Events, and `better-sqlite3`.
 - **`desktop/`**: Electron wrapper for a native application experience.
-- **`gateway/`**: Dockerized LiteLLM + Postgres stack for advanced routing, caching, and spend management.
-- **`scripts/`**: Utilities for detached launching and validation.
+- **`scripts/`**: Utilities for harness evaluation (`eval-harness.js`), detached launching, and database recovery.
 
 ### Security Model
-- **Local-First Secrets**: `~/.hive` permissions are strictly `0700` and the database `hive.db` is `0600`. Secrets are masked in the UI.
-- **Sandbox Hardening**: Agent sandboxes run in Docker containers with `--cap-drop=ALL`, `no-new-privileges`, CPU/memory caps, and **no network access** by default.
+- **Local-First Secrets**: `~/.hive` permissions are strictly `0700` and the database `hive.db` is `0600`. Secrets are masked in the UI and can use `env:NAME` references resolved only at runtime.
+- **Per-Agent Tool Allowlists**: Every tool call (including MCP tools) is enforced against the agent's configured tool list; MCP stdio child processes inherit a minimal scrubbed environment without host secrets.
+- **Sandbox Hardening**: Agent sandboxes run as a non-root user (`hive`) inside Docker containers (Node 22, Python 3, `rg`, `fd`, `jq`) with `--cap-drop=ALL`, `no-new-privileges`, CPU/memory caps, loopback-only port binds (`127.0.0.1`), and **no network access** by default.
 - **Authentication**: Gated by `HIVE_AUTH_TOKEN`. A random token is generated on first boot for UI authentication.
 - **External automation**: Enabled webhooks require their own secret, retain only allowlisted delivery metadata, and share bounded automation concurrency. Unattended runs do not inherit repo/GitHub write authority.
 - **Rate Limiting**: Bounded rate limiters protect mutating API requests and incoming webhook deliveries.
 
-### Optional Hardening: Gateway + Environment-Backed Secrets
-For enterprise-grade security, you can isolate API keys completely:
-1. **LiteLLM Gateway**: Runs in Docker (bound to `127.0.0.1`), holding the real provider keys. Hive connects via a revocable `LLM_GATEWAY_KEY`. Provides failover and spend limits.
-2. **Environment References**: Store references (like `env:NAME`) in Hive, and inject the real values from your shell, OS secret store, or deployment environment at launch.
+### Environment-Backed Secrets
+Instead of storing raw API keys in SQLite, you can store references (like `env:ANTHROPIC_API_KEY`, `env:OPENAI_API_KEY`, or `env:GEMINI_API_KEY`) in Hive and inject the real values from your shell, OS secret store, or deployment environment at launch.
 
 ---
 
@@ -108,7 +109,7 @@ For enterprise-grade security, you can isolate API keys completely:
 ### Prerequisites
 - [Node.js](https://nodejs.org) ≥ 22 (current LTS recommended)
 - [Ollama](https://ollama.com) running locally (`ollama serve`) with at least one model pulled (e.g., `ollama pull qwen2.5:7b`).
-- *(Optional)* [Docker](https://www.docker.com) for secure agent sandboxing and LiteLLM gateway.
+- *(Optional)* [Docker](https://www.docker.com) for isolated non-root agent sandboxes.
 
 ### 1. Desktop App (Recommended)
 Download the installer from [GitHub Releases](https://github.com/SantiaGoMode/hive/releases) (macOS `.dmg` or Linux `.AppImage`/`.deb`). Windows packaging remains available for local builds but is not published until Authenticode signing is configured. The setup wizard handles model connection and starter agent creation automatically.
@@ -155,7 +156,7 @@ Key Environment Variables:
 - `PORT`: HTTP port (default 3001).
 - `HIVE_AUTH_TOKEN`: Protects your API and UI.
 - `HIVE_SANDBOX_NETWORK`: Set to `bridge` to allow sandbox containers internet access (default is `none`).
-- `LLM_GATEWAY_URL` / `LLM_GATEWAY_KEY`: Used if deploying with the LiteLLM gateway.
+- `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`: Optional direct cloud provider keys (also configurable via `env:NAME` references in Settings).
 
 Media Settings:
 - `media_python`: Optional path to the Python interpreter that has SNAC/Torch installed for local speech decoding. This is stored in Hive settings, not bundled into the desktop app.
@@ -164,13 +165,15 @@ Media Settings:
 
 ---
 
-## Testing
+## Testing & Evaluation
 
-Hive has comprehensive test coverage. To run the suites:
+Hive includes backend tests, frontend tests, and an offline agent-harness evaluation runner:
 ```bash
 npm test               # Run backend tests (uses mock Ollama and in-memory DB)
 npm run test:client    # Run frontend tests (Vitest + JSDOM)
-npm run test:ci        # Run all tests, linting, and build
+npm run eval           # Run deterministic agent-harness evals (allowlists, replay, compaction, coding tools, loop breakers)
+npm run eval -- --replay-db   # Audit saved SQLite chat transcripts for anomalies
+npm run test:ci        # Run all tests, linting, and production build
 ```
 
 ---

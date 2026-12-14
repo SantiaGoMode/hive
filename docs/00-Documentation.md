@@ -38,7 +38,7 @@ New to the product? Follow [Your first hour with Hive]({{ '/docs/guides/first-ho
 
 ### Models, tools, and connections
 
-- **[Models and providers]({{ '/docs/models-and-providers/' | relative_url }})** — local Ollama, Anthropic, OpenAI, Gemini, and LiteLLM.
+- **[Models and providers]({{ '/docs/models-and-providers/' | relative_url }})** — local Ollama plus native Anthropic, OpenAI, and Google Gemini providers.
 - **[Skills and MCP]({{ '/docs/skills-and-mcp/' | relative_url }})** — reusable operating guidance, built-in tool groups, and external MCP servers.
 - **[Integrations and webhooks]({{ '/docs/integrations-and-webhooks/' | relative_url }})** — inbound automation, GitHub access, tunnels, and delivery security.
 - **[Discord bridge]({{ '/docs/discord-bridge/' | relative_url }})** — route Discord conversations to Staff personas.
