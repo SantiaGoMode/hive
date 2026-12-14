@@ -87,97 +87,112 @@ const ROLE_PERSONALITIES = {
   source_critic: 'Contrarian but fair. Stress-tests every claim, asks who benefits from a source being true, and never blocks without proposing what proof would change his mind.',
   synthesizer: 'Big-picture connector. Pulls threads from everyone\'s work into one clear narrative, ruthlessly trims filler, and flags where the story still has holes.',
 };
-function seedStaffProfiles() {
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO staff_profiles
-      (id, recipe_id, role_key, display_name, role, system_prompt, personality, skills, tools, avatar_color, seeded_prompt, seeded_tools)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  // Drift repair: profiles whose prompt/tools still equal what the seeder wrote
-  // (i.e. never user-edited) follow the CURRENT recipe definition. Without this,
-  // profiles seeded months ago silently overrode every recipe improvement —
-  // workers ran with stale prompts and stale tool grants.
-  const syncPrompt = db.prepare(`
-    UPDATE staff_profiles SET system_prompt=?, seeded_prompt=?, updated_at=unixepoch()
-    WHERE recipe_id=? AND role_key=? AND system_prompt = seeded_prompt AND system_prompt != ?
-  `);
-  const syncTools = db.prepare(`
-    UPDATE staff_profiles SET tools=?, seeded_tools=?, updated_at=unixepoch()
-    WHERE recipe_id=? AND role_key=? AND tools = seeded_tools AND tools != ?
-  `);
-  for (const summary of listColonyRecipes()) {
-    const recipe = getColonyRecipe(summary.id);
-    if (!Array.isArray(recipe.roles)) continue;
-    for (const role of recipe.roles) {
-      const prompt = role.prompt || '';
-      const tools = JSON.stringify(role.tools || []);
-      const personality = role.personality || ROLE_PERSONALITIES[role.key] || '';
-      const skills = JSON.stringify(
-        Array.isArray(role.skills) && role.skills.length
-          ? role.skills
-          : [role.role || role.name].filter(Boolean),
-      );
-      insert.run(
-        v4(),
-        recipe.id,
-        role.key,
-        role.agent_name || role.name,
-        role.role || role.name,
-        prompt,
-        personality,
-        skills,
-        tools,
-        role.color || '#3b82f6',
-        prompt,
-        tools,
-      );
-      try {
-        syncPrompt.run(prompt, prompt, recipe.id, role.key, prompt);
-        syncTools.run(tools, tools, recipe.id, role.key, tools);
-      } catch (e) { logSwallowed('staffDirectory:syncSeededProfile', e, { role: role.key }); }
-    }
-  }
+let _staffSeeded = false;
 
-  // One-time backfill (v2): profiles seeded before roles carried a persona
-  // (the expanded catalog initially seeded with empty personality and
-  // title-only skills) get the role's personality where still EMPTY and the
-  // role's skill assignments where skills are still the old seeded default.
-  // One-time by flag, like the v1 backfill below — users may intentionally
-  // clear a personality or trim skills afterwards, and that must stick.
-  try {
-    const done = db.prepare("SELECT value FROM app_settings WHERE key='staff_personas_seeded_v2'").get();
-    if (!done) {
-      const updPersonality = db.prepare("UPDATE staff_profiles SET personality=?, updated_at=unixepoch() WHERE recipe_id=? AND role_key=? AND personality=''");
-      const updSkills = db.prepare("UPDATE staff_profiles SET skills=?, updated_at=unixepoch() WHERE recipe_id=? AND role_key=? AND skills IN (?, '[]') AND skills != ?");
-      for (const summary of listColonyRecipes()) {
-        const recipe = getColonyRecipe(summary.id);
-        for (const role of recipe.roles || []) {
-          const personality = role.personality || ROLE_PERSONALITIES[role.key] || '';
-          if (personality) updPersonality.run(personality, recipe.id, role.key);
-          if (Array.isArray(role.skills) && role.skills.length) {
-            const skills = JSON.stringify(role.skills);
-            const legacyDefault = JSON.stringify([role.role || role.name].filter(Boolean));
-            updSkills.run(skills, recipe.id, role.key, legacyDefault, skills);
+function ensureStaffProfilesSeeded() {
+  if (_staffSeeded) {
+    try {
+      if (db.prepare('SELECT 1 FROM staff_profiles LIMIT 1').get()) return;
+    } catch { /* fall through to re-seed */ }
+  }
+  seedStaffProfiles();
+}
+
+function seedStaffProfiles() {
+  const runSeed = db.transaction(() => {
+    const insert = db.prepare(`
+      INSERT OR IGNORE INTO staff_profiles
+        (id, recipe_id, role_key, display_name, role, system_prompt, personality, skills, tools, avatar_color, seeded_prompt, seeded_tools)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    // Drift repair: profiles whose prompt/tools still equal what the seeder wrote
+    // (i.e. never user-edited) follow the CURRENT recipe definition. Without this,
+    // profiles seeded months ago silently overrode every recipe improvement —
+    // workers ran with stale prompts and stale tool grants.
+    const syncPrompt = db.prepare(`
+      UPDATE staff_profiles SET system_prompt=?, seeded_prompt=?, updated_at=unixepoch()
+      WHERE recipe_id=? AND role_key=? AND system_prompt = seeded_prompt AND system_prompt != ?
+    `);
+    const syncTools = db.prepare(`
+      UPDATE staff_profiles SET tools=?, seeded_tools=?, updated_at=unixepoch()
+      WHERE recipe_id=? AND role_key=? AND tools = seeded_tools AND tools != ?
+    `);
+    for (const summary of listColonyRecipes()) {
+      const recipe = getColonyRecipe(summary.id);
+      if (!Array.isArray(recipe.roles)) continue;
+      for (const role of recipe.roles) {
+        const prompt = role.prompt || '';
+        const tools = JSON.stringify(role.tools || []);
+        const personality = role.personality || ROLE_PERSONALITIES[role.key] || '';
+        const skills = JSON.stringify(
+          Array.isArray(role.skills) && role.skills.length
+            ? role.skills
+            : [role.role || role.name].filter(Boolean),
+        );
+        insert.run(
+          v4(),
+          recipe.id,
+          role.key,
+          role.agent_name || role.name,
+          role.role || role.name,
+          prompt,
+          personality,
+          skills,
+          tools,
+          role.color || '#3b82f6',
+          prompt,
+          tools,
+        );
+        try {
+          syncPrompt.run(prompt, prompt, recipe.id, role.key, prompt);
+          syncTools.run(tools, tools, recipe.id, role.key, tools);
+        } catch (e) { logSwallowed('staffDirectory:syncSeededProfile', e, { role: role.key }); }
+      }
+    }
+
+    // One-time backfill (v2): profiles seeded before roles carried a persona
+    // (the expanded catalog initially seeded with empty personality and
+    // title-only skills) get the role's personality where still EMPTY and the
+    // role's skill assignments where skills are still the old seeded default.
+    // One-time by flag, like the v1 backfill below — users may intentionally
+    // clear a personality or trim skills afterwards, and that must stick.
+    try {
+      const done = db.prepare("SELECT value FROM app_settings WHERE key='staff_personas_seeded_v2'").get();
+      if (!done) {
+        const updPersonality = db.prepare("UPDATE staff_profiles SET personality=?, updated_at=unixepoch() WHERE recipe_id=? AND role_key=? AND personality=''");
+        const updSkills = db.prepare("UPDATE staff_profiles SET skills=?, updated_at=unixepoch() WHERE recipe_id=? AND role_key=? AND skills IN (?, '[]') AND skills != ?");
+        for (const summary of listColonyRecipes()) {
+          const recipe = getColonyRecipe(summary.id);
+          for (const role of recipe.roles || []) {
+            const personality = role.personality || ROLE_PERSONALITIES[role.key] || '';
+            if (personality) updPersonality.run(personality, recipe.id, role.key);
+            if (Array.isArray(role.skills) && role.skills.length) {
+              const skills = JSON.stringify(role.skills);
+              const legacyDefault = JSON.stringify([role.role || role.name].filter(Boolean));
+              updSkills.run(skills, recipe.id, role.key, legacyDefault, skills);
+            }
           }
         }
+        db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('staff_personas_seeded_v2', '1')").run();
       }
-      db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('staff_personas_seeded_v2', '1')").run();
-    }
-  } catch (e) { logSwallowed('staffDirectory:seedPersonasV2', e); }
+    } catch (e) { logSwallowed('staffDirectory:seedPersonasV2', e); }
 
-  // One-time backfill: existing profiles seeded before personalities existed
-  // get their role's default personality (only where still empty, and only
-  // once — users may intentionally clear a personality afterwards).
-  try {
-    const done = db.prepare("SELECT value FROM app_settings WHERE key='staff_personalities_seeded_v1'").get();
-    if (!done) {
-      const upd = db.prepare("UPDATE staff_profiles SET personality=?, updated_at=unixepoch() WHERE role_key=? AND personality=''");
-      for (const [roleKey, personality] of Object.entries(ROLE_PERSONALITIES)) {
-        upd.run(personality, roleKey);
+    // One-time backfill: existing profiles seeded before personalities existed
+    // get their role's default personality (only where still empty, and only
+    // once — users may intentionally clear a personality afterwards).
+    try {
+      const done = db.prepare("SELECT value FROM app_settings WHERE key='staff_personalities_seeded_v1'").get();
+      if (!done) {
+        const upd = db.prepare("UPDATE staff_profiles SET personality=?, updated_at=unixepoch() WHERE role_key=? AND personality=''");
+        for (const [roleKey, personality] of Object.entries(ROLE_PERSONALITIES)) {
+          upd.run(personality, roleKey);
+        }
+        db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('staff_personalities_seeded_v1', '1')").run();
       }
-      db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('staff_personalities_seeded_v1', '1')").run();
-    }
-  } catch (e) { logSwallowed('staffDirectory:seedPersonalities', e); }
+    } catch (e) { logSwallowed('staffDirectory:seedPersonalities', e); }
+  });
+  runSeed();
+  _staffSeeded = true;
 }
 
 // Create a custom staff profile (beyond the recipe-seeded ones). Custom
@@ -244,18 +259,18 @@ function appendProfileMemory(profileId, note) {
 }
 
 function listProfiles() {
-  seedStaffProfiles();
+  ensureStaffProfilesSeeded();
   backfillAssignedAgents();
   return db.prepare('SELECT * FROM staff_profiles ORDER BY recipe_id, role_key').all().map(profileRowToJson);
 }
 
 function getProfile(id) {
-  seedStaffProfiles();
+  ensureStaffProfilesSeeded();
   return profileRowToJson(db.prepare('SELECT * FROM staff_profiles WHERE id=?').get(id));
 }
 
 function getProfileByRole(recipeId, roleKey) {
-  seedStaffProfiles();
+  ensureStaffProfilesSeeded();
   return profileRowToJson(db.prepare('SELECT * FROM staff_profiles WHERE recipe_id=? AND role_key=?').get(recipeId, roleKey));
 }
 

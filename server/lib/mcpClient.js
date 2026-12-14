@@ -19,7 +19,28 @@ const { logSwallowed } = require('./logSwallowed');
 const MCP_TIMEOUT_MS     = 45_000;   // generous for first-time npx download
 const MCP_PROTOCOL       = '2024-11-05';
 const MCP_RESULT_MAX_LEN = 8_000;    // cap tool results to avoid blowing context window
+const MCP_STDERR_MAX_LEN = 16_384;   // cap buffered stderr per stdio server
 const MCP_RECONNECT_DELAYS = [2_000, 5_000, 15_000]; // exponential backoff in ms
+
+// Baseline non-secret runtime environment passed to stdio MCP children.
+// Never pass raw host `process.env`, which leaks HIVE_AUTH_TOKEN, cloud API
+// keys, GITHUB_TOKEN, and AWS credentials into third-party MCP processes.
+const SAFE_BASE_ENV_KEYS = [
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TEMP', 'TMP',
+  'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'NODE_ENV',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
+  'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
+  'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'SYSTEMROOT', 'COMSPEC',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+];
+
+function buildSafeMcpEnv(env = {}, hostEnv = process.env) {
+  const base = {};
+  for (const key of SAFE_BASE_ENV_KEYS) {
+    if (hostEnv && hostEnv[key] != null) base[key] = hostEnv[key];
+  }
+  return { ...base, ...resolveEnv(env) };
+}
 
 function resolveEnv(env = {}) {
   const out = {};
@@ -60,7 +81,7 @@ class StdioMcpConnection {
   constructor(command, args, env) {
     this.command   = command;
     this.args      = args;
-    this.env       = { ...process.env, ...resolveEnv(env) };
+    this.env       = buildSafeMcpEnv(env);
     this.proc      = null;
     this.pending   = new Map();   // id → { resolve, reject, timer }
     this._nextId   = 1;
@@ -76,9 +97,12 @@ class StdioMcpConnection {
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
-      // Capture stderr — used to build meaningful error messages
+      // Capture stderr (bounded tail) — used to build meaningful error messages
       this.proc.stderr.on('data', d => {
         this._stderr += d.toString();
+        if (this._stderr.length > MCP_STDERR_MAX_LEN) {
+          this._stderr = this._stderr.slice(-MCP_STDERR_MAX_LEN);
+        }
       });
 
       const rl = readline.createInterface({ input: this.proc.stdout });
@@ -488,6 +512,6 @@ class McpManager {
 }
 
 const manager = new McpManager();
-manager._test = { resolveEnv, maskEnvForStatus };
+manager._test = { resolveEnv, maskEnvForStatus, buildSafeMcpEnv };
 
 module.exports = manager;

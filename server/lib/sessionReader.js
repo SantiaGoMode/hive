@@ -67,11 +67,22 @@ function listSessions(agentId) {
   }).sort((a, b) => b.modified_at - a.modified_at);
 }
 
+const SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function resolveSessionFile(dir, sessId) {
+  const clean = String(sessId || '');
+  if (!SESSION_ID_RE.test(clean)) return null;
+  const root = path.resolve(dir);
+  const candidate = path.resolve(root, `${clean}.jsonl`);
+  if (!candidate.startsWith(root + path.sep)) return null;
+  return candidate;
+}
+
 function getSession(agentId, sessId) {
   const dir = getSessionsDir(agentId);
   if (!dir) return null;
-  const file = path.join(dir, `${sessId}.jsonl`);
-  if (!fs.existsSync(file)) return null;
+  const file = resolveSessionFile(dir, sessId);
+  if (!file || !fs.existsSync(file)) return null;
   const lines    = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean);
   const messages = lines.map(normalizeLine).filter(Boolean);
   const stat     = fs.statSync(file);
@@ -88,8 +99,8 @@ function getSession(agentId, sessId) {
 function deleteSession(agentId, sessId) {
   const dir = getSessionsDir(agentId);
   if (!dir) return;
-  const file = path.join(dir, `${sessId}.jsonl`);
-  if (fs.existsSync(file)) fs.unlinkSync(file);
+  const file = resolveSessionFile(dir, sessId);
+  if (file && fs.existsSync(file)) fs.unlinkSync(file);
 }
 
 function searchSessions(query, agentId) {

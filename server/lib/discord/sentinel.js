@@ -199,7 +199,7 @@ async function gatherInputs() {
     inputs.erroredRuns = db.prepare(`
       SELECT c.id, c.goal, c.summary, c.team_id, t.name AS team_name
       FROM colonies c LEFT JOIN colony_teams t ON t.id=c.team_id
-      WHERE c.status='error' AND c.updated_at >= unixepoch() - ?
+      WHERE c.status IN ('error', 'failed', 'blocked') AND c.updated_at >= unixepoch() - ?
       ORDER BY c.updated_at DESC LIMIT 10
     `).all(RECENT_RUN_WINDOW_S);
   } catch { inputs.erroredRuns = []; }
@@ -218,7 +218,7 @@ async function gatherInputs() {
   try { inputs.teamsCount = db.prepare('SELECT COUNT(*) AS n FROM colony_teams').get().n; } catch { inputs.teamsCount = 0; }
   try { inputs.runningCount = db.prepare("SELECT COUNT(*) AS n FROM colonies WHERE status='running'").get().n; } catch { inputs.runningCount = 0; }
   try {
-    inputs.runStats = db.prepare("SELECT COUNT(*) AS total, SUM(status='done') AS done, SUM(status='error') AS error FROM colonies").get();
+    inputs.runStats = db.prepare("SELECT COUNT(*) AS total, SUM(status='done') AS done, SUM(status IN ('error', 'failed', 'blocked')) AS error FROM colonies").get();
   } catch { inputs.runStats = { total: 0, done: 0, error: 0 }; }
   try { inputs.agentsCount = db.prepare('SELECT COUNT(*) AS n FROM agents WHERE ephemeral=0 OR ephemeral IS NULL').get().n; } catch { inputs.agentsCount = 0; }
   try {

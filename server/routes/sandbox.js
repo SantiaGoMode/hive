@@ -68,6 +68,9 @@ router.put('/:agentId/file', (req, res) => {
   const { content = '' } = req.body;
   if (!filePath) return res.status(400).json({ error: 'path required' });
   try {
+    if (sandbox.workspaceMount(req.params.agentId).readOnly) {
+      return res.status(403).json({ error: 'Workspace is read-only' });
+    }
     const dir = sandbox.workspaceDir(req.params.agentId);
     const resolved = sandbox.resolveWorkspacePath(dir, filePath, { allowMissing: true });
     require('fs').mkdirSync(require('path').dirname(resolved), { recursive: true });

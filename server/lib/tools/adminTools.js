@@ -21,10 +21,12 @@ const READABLE_SETTINGS = [
   'webhook_public_url', 'llm_gateway_url', 'hive_allowed_origins', 'discord_health_repo',
   'colony_timeout_minutes',
 ];
-// Settings the Steward may write — a safe, non-secret subset of the above.
+// Settings the Steward may write — strictly UI/operational preferences.
+// Network-routing and exposure settings (ollama_url, llm_gateway_url,
+// ngrok_*, webhook_public_url) are intentionally excluded so a prompt-injected
+// agent cannot redirect LLM traffic or expose Hive publicly.
 const WRITABLE_SETTINGS = [
-  'ollama_url', 'theme', 'accent_color', 'font_size', 'ngrok_domain', 'ngrok_enabled',
-  'webhook_public_url', 'llm_gateway_url', 'discord_health_repo',
+  'theme', 'accent_color', 'font_size', 'discord_health_repo',
   'colony_timeout_minutes',
 ];
 

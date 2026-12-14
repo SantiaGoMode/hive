@@ -40,6 +40,7 @@ async function runAgentOnce(targetAgent, userMessages, ollamaUrl, depth, ws = nu
     effectiveTools = [...effectiveTools, 'skills'];
   }
   const targetTools = effectiveTools.length > 0 ? getToolDefinitions(effectiveTools) : [];
+  const allowedToolNames = new Set(targetTools.map(t => t.function?.name).filter(Boolean));
 
   const messages = [{ role: 'system', content: systemContent }, ...userMessages];
 
@@ -249,7 +250,7 @@ async function runAgentOnce(targetAgent, userMessages, ollamaUrl, depth, ws = nu
         // Already failed on permissions once — do not run it again.
         result = { error: `HALTED: "${toolName}" already failed with a permissions/auth error and was not retried. The required access is still not enabled. Report what the user needs to enable and proceed without this tool.`, permission_required: true, halted: true };
       } else {
-        result = await executeTool(toolName, args, targetAgent.id, ollamaUrl, depth + 1, targetAgent.workspace, hivePath, ws, maxRounds, signal, colonyContext);
+        result = await executeTool(toolName, args, targetAgent.id, ollamaUrl, depth + 1, targetAgent.workspace, hivePath, ws, maxRounds, signal, colonyContext, allowedToolNames);
         const failure = failureText(result);
         if (failure) failedCalls.set(callKey, (failedCalls.get(callKey) || 0) + 1);
         // Same-result bookkeeping for the identical-result loop breaker.

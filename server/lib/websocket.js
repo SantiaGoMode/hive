@@ -98,8 +98,15 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
     metadata: { agent_id: agentId, agent_name: agent?.name || agentId, session: sessionId || '', source: 'chat' },
   };
 
-  // Build tool list based on which tool groups the agent has enabled
-  const tools = getToolDefinitions(agent?.tools || []);
+  // Build tool list based on which tool groups the agent has enabled.
+  // Agents with attached skills always receive the runtime skill loader so
+  // load_skill matches the manifest injected by buildSystemPrompt.
+  const enabledGroups = Array.isArray(agent?.tools) ? [...agent.tools] : [];
+  if (agent?.skills?.length && !enabledGroups.includes('skills')) {
+    enabledGroups.push('skills');
+  }
+  const tools = getToolDefinitions(enabledGroups);
+  const allowedToolNames = new Set(tools.map(t => t.function?.name).filter(Boolean));
 
   // Build system prompt. The identity + user-prompt + memory scaffold is shared
   // with the agent tool-loop via buildSystemPrompt('chat'); the shared blackboard
@@ -115,7 +122,6 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
 
   const basePrompt = identityAndMemory + sharedBlock;
 
-  const enabledGroups = agent?.tools || [];
   const toolDescriptions = [];
   if (enabledGroups.includes('agent_tools')) toolDescriptions.push('agent management, collaboration, pipelines, and schedules (list/create/update/delete agents; ask another agent a question; create and run pipelines; create, delete, and toggle scheduled runs)');
   if (enabledGroups.includes('web_search'))  toolDescriptions.push('web search and page fetching (use for current events, recent facts, or anything that may have changed since your training)');
@@ -231,16 +237,30 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'done_partial' }));
 
       for (const tc of toolCalls) {
+        if (ctrl.signal.aborted) {
+          const abortErr = new Error('Aborted');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         const toolName = tc.function?.name;
         const rawArgs  = tc.function?.arguments ?? {};
-        const toolArgs = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs;
+        let toolArgs;
+        let parseError = null;
+        if (typeof rawArgs === 'string') {
+          try { toolArgs = JSON.parse(rawArgs); }
+          catch (err) { parseError = `Invalid JSON tool arguments: ${err.message}`; toolArgs = {}; }
+        } else {
+          toolArgs = rawArgs;
+        }
 
         if (ws.readyState === ws.OPEN) {
           const serverName = mcpManager.isMcpTool(toolName) ? mcpManager.getServerName(toolName) : null;
           ws.send(JSON.stringify({ type: 'tool_call', id: tc.id, name: toolName, args: toolArgs, serverName }));
         }
 
-        const result = await executeTool(toolName, toolArgs, agentId, ollamaUrl, 0, agent?.workspace, null, ws);
+        const result = parseError
+          ? { error: parseError }
+          : await executeTool(toolName, toolArgs, agentId, ollamaUrl, 0, agent?.workspace, null, ws, undefined, ctrl.signal, null, allowedToolNames);
 
         if (ws.readyState === ws.OPEN) {
           ws.send(JSON.stringify({ type: 'tool_result', id: tc.id, name: toolName, result }));
@@ -308,6 +328,10 @@ function createWebSocketServer(server, authOptions = {}) {
       }
 
       if (payload.type === 'chat') {
+        if (ws._abortCtrl) {
+          ws.send(JSON.stringify({ type: 'error', message: 'A response is already in progress. Stop it before sending another message.' }));
+          return;
+        }
         touchAgent(agentId);
         const model = stripProviderPrefix(payload.model || readAgent(agentId)?.model);
         if (!model) {

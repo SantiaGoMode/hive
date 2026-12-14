@@ -132,8 +132,9 @@ function writeAgent(id, data) {
 function deleteAgent(id) {
   const agent = readAgent(id);
   db.prepare('DELETE FROM agents WHERE id = ?').run(id);
-  // Only remove workspace if it's inside our own dash directory (don't delete migrated legacy workspaces)
-  if (agent?.workspace?.startsWith(DASH_DIR)) {
+  // Only remove workspace if it's strictly inside our own dash directory (don't delete migrated legacy workspaces)
+  const dashRoot = path.resolve(DASH_DIR) + path.sep;
+  if (agent?.workspace && path.resolve(agent.workspace).startsWith(dashRoot)) {
     try { fs.rmSync(agent.workspace, { recursive: true, force: true }); } catch (e) { logSwallowed('agentParser:removeWorkspace', e, { agentId: id }); }
   }
 }

@@ -153,11 +153,16 @@ module.exports = {
         const message = mediaBackendInstallHint();
         return { success: false, message, stdout: '', exitCode: 1, media_backend_hint: message };
       }
+      const cleanPkg = String(pkg || '').trim();
+      if (!cleanPkg || !/^[a-zA-Z0-9@._/+:~^=<>!,\-\[\]]{1,200}$/.test(cleanPkg)) {
+        return { success: false, message: 'Invalid package name.', stdout: '', exitCode: 1 };
+      }
+      const quotedPkg = `'${cleanPkg.replace(/'/g, "'\\''")}'`;
       // pipefail is load-bearing: without it the exit code is tail's (always 0)
       // and a failed install is reported as success.
       const cmd = manager === 'npm'
-        ? `set -o pipefail; npm install -g ${pkg} 2>&1 | tail -5`
-        : `set -o pipefail; pip install --quiet ${pkg} 2>&1 | tail -10`;
+        ? `set -o pipefail; npm install -g -- ${quotedPkg} 2>&1 | tail -5`
+        : `set -o pipefail; pip install --quiet -- ${quotedPkg} 2>&1 | tail -10`;
       const { stdout, exitCode } = await sandbox.exec(callerAgentId, cmd, 120_000);
       // Provide an unambiguous success/failure flag so the model doesn't mistake
       // pip's "WARNING: Running pip as root" for a failed install and retry endlessly.
@@ -192,11 +197,15 @@ module.exports = {
     },
     async handler({ command, port, label = 'server' }, { callerAgentId }) {
       const sandbox   = require('../sandbox');
-      const logFile   = `/tmp/hive_server_${port}.log`;
+      const safePort  = Number(port);
+      if (!Number.isInteger(safePort) || safePort < 1 || safePort > 65535) {
+        return { error: 'Invalid port number (expected integer 1-65535).' };
+      }
+      const logFile   = `/tmp/hive_server_${safePort}.log`;
       const pid       = await sandbox.execBackground(callerAgentId, command, logFile);
       // Give it a moment to start
       await new Promise(r => setTimeout(r, 1500));
-      const hp = sandbox.hostPort(callerAgentId, port);
+      const hp = sandbox.hostPort(callerAgentId, safePort);
       const url = hp ? `http://localhost:${hp}` : null;
       // Tail the log for early errors
       const { stdout: log } = await sandbox.exec(callerAgentId, `tail -20 ${logFile} 2>/dev/null || echo ""`);
@@ -204,8 +213,8 @@ module.exports = {
         success: !!pid,
         pid,
         label,
-        container_port: port,
-        host_url: url || `(port ${port} not forwarded — use 3000, 5000, 8000, or 8080)`,
+        container_port: safePort,
+        host_url: url || `(port ${safePort} not forwarded — use 3000, 5000, 8000, or 8080)`,
         log: log.slice(0, 1000),
       };
     },
@@ -229,9 +238,13 @@ module.exports = {
     },
     async handler({ port }, { callerAgentId }) {
       const sandbox = require('../sandbox');
+      const safePort = Number(port);
+      if (!Number.isInteger(safePort) || safePort < 1 || safePort > 65535) {
+        return { error: 'Invalid port number (expected integer 1-65535).' };
+      }
       const { stdout, exitCode } = await sandbox.exec(
         callerAgentId,
-        `fuser -k ${port}/tcp 2>/dev/null && echo "stopped" || echo "nothing on port ${port}"`,
+        `fuser -k ${safePort}/tcp 2>/dev/null && echo "stopped" || echo "nothing on port ${safePort}"`,
       );
       return { result: stdout.trim(), exitCode };
     },
@@ -404,7 +417,11 @@ module.exports = {
       }
       const dir      = sandbox.workspaceDir(callerAgentId);
       try {
+        const rootReal = fs.realpathSync(dir);
         const resolved = sandbox.resolveWorkspacePath(dir, stripWorkspacePrefix(filePath), { allowMissing: false });
+        if (resolved === rootReal) {
+          return { error: 'Cannot delete the workspace root directory.' };
+        }
         fs.rmSync(resolved, { recursive: true, force: true });
         return { success: true, deleted: filePath };
       } catch (e) {
@@ -437,7 +454,11 @@ module.exports = {
       }
       const dir       = sandbox.workspaceDir(callerAgentId);
       try {
+        const rootReal = fs.realpathSync(dir);
         const srcRes = sandbox.resolveWorkspacePath(dir, stripWorkspacePrefix(from), { allowMissing: false });
+        if (srcRes === rootReal) {
+          return { error: 'Cannot move the workspace root directory.' };
+        }
         const dstRes = sandbox.resolveWorkspacePath(dir, stripWorkspacePrefix(to), { allowMissing: true });
         fs.mkdirSync(path.dirname(dstRes), { recursive: true });
         fs.renameSync(srcRes, dstRes);

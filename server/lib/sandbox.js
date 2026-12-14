@@ -1,4 +1,4 @@
-const { execSync, spawn } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
@@ -191,7 +191,7 @@ function isDockerAvailable() {
   const now = Date.now();
   if (now - _dockerProbe.at < DOCKER_PROBE_TTL) return _dockerProbe.ok;
   let ok;
-  try { execSync('docker info', { stdio: 'ignore', timeout: 10_000 }); ok = true; }
+  try { execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 10_000 }); ok = true; }
   catch { ok = _dockerProbe.everOk; /* transient probe failure — trust history */ }
   _dockerProbe = { at: now, ok, everOk: _dockerProbe.everOk || ok };
   return ok;
@@ -199,18 +199,41 @@ function isDockerAvailable() {
 
 function containerStatus(agentId) {
   try {
-    return execSync(
-      `docker inspect --format '{{.State.Status}}' ${containerName(agentId)}`,
+    return execFileSync(
+      'docker',
+      ['inspect', '--format', '{{.State.Status}}', containerName(agentId)],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
     ).trim();
   } catch { return 'missing'; }
+}
+
+function containerLabels(agentId) {
+  try {
+    const raw = execFileSync(
+      'docker',
+      ['inspect', '--format', '{{json .Config.Labels}}', containerName(agentId)],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+    return JSON.parse(raw) || {};
+  } catch { return {}; }
+}
+
+function containerConfigMatches(agentId, mount, network) {
+  const labels = containerLabels(agentId);
+  return labels['hive-mount-dir'] === mount.dir
+    && labels['hive-mount-ro'] === (mount.readOnly ? '1' : '0')
+    && labels['hive-network'] === network;
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
 }
 
 // ── Image management ──────────────────────────────────────────────────────────
 
 function imageExists(tag) {
   try {
-    execSync(`docker image inspect ${tag}`, { stdio: 'ignore' });
+    execFileSync('docker', ['image', 'inspect', tag], { stdio: 'ignore' });
     return true;
   } catch { return false; }
 }
@@ -220,7 +243,7 @@ function buildImage() {
   if (!fs.existsSync(dockerfilePath)) return false;
   console.log('[sandbox] Building hive-sandbox image (one-time setup, this may take a minute)…');
   try {
-    execSync(`docker build -t ${IMAGE} -f "${dockerfilePath}" "${__dirname}"`, { stdio: 'inherit' });
+    execFileSync('docker', ['build', '-t', IMAGE, '-f', dockerfilePath, __dirname], { stdio: 'inherit' });
     console.log('[sandbox] Image built successfully.');
     return true;
   } catch (e) {
@@ -240,8 +263,9 @@ function resolveImage() {
 function loadPortMap(agentId) {
   if (_portCache[agentId]) return _portCache[agentId];
   try {
-    const raw = execSync(
-      `docker inspect --format '{{json .NetworkSettings.Ports}}' ${containerName(agentId)}`,
+    const raw = execFileSync(
+      'docker',
+      ['inspect', '--format', '{{json .NetworkSettings.Ports}}', containerName(agentId)],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
     ).trim();
     const ports = JSON.parse(raw);
@@ -265,40 +289,55 @@ function hostPort(agentId, containerPort) {
 async function ensureContainer(agentId) {
   validateAgentId(agentId);
   if (!isDockerAvailable()) throw new Error('Docker is not available or not running');
-  const name   = containerName(agentId);
-  const mount  = workspaceMount(agentId);
-  const status = containerStatus(agentId);
+  const name    = containerName(agentId);
+  const mount   = workspaceMount(agentId);
+  const network = sandboxNetwork(agentId);
+  let status    = containerStatus(agentId);
+
+  // Never reuse a container whose workspace mount, read-only flag, or network
+  // mode has drifted — e.g. downgrading a repo to :ro or network=none.
+  if (status !== 'missing' && !containerConfigMatches(agentId, mount, network)) {
+    try { execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' }); } catch {} /* container may already be gone */
+    delete _portCache[agentId];
+    status = 'missing';
+  }
 
   if (status === 'running') return mount.dir;
 
   if (status === 'exited' || status === 'created') {
-    execSync(`docker start ${name}`, { stdio: 'ignore' });
+    execFileSync('docker', ['start', name], { stdio: 'ignore' });
     delete _portCache[agentId]; // re-read ports
     return mount.dir;
   }
 
   // Create a fresh container. Locked down by default: no capabilities, no
-  // privilege escalation, no network. Port publishing only makes sense when
-  // networking is enabled.
-  const image   = resolveImage();
-  const network = sandboxNetwork(agentId);
-  const portArgs = network === 'none' ? '' : PUBLISHED_PORTS.map(p => `-p 0:${p}`).join(' ');
-  execSync([
-    'docker run -d',
-    `--name ${name}`,
-    `--label hive-sandbox=true`,
-    `--label hive-agent-id=${agentId}`,
-    `-v "${mount.dir}:/workspace${mount.readOnly ? ':ro' : ''}"`,
-    `-w /workspace`,
-    portArgs,
-    `--memory=512m`,
-    `--cpus=1.0`,
+  // privilege escalation, no network. Published ports bind to loopback only so
+  // agent dev servers are never exposed on the LAN.
+  const image = resolveImage();
+  const dockerArgs = [
+    'run', '-d',
+    '--name', name,
+    '--label', 'hive-sandbox=true',
+    '--label', `hive-agent-id=${agentId}`,
+    '--label', `hive-mount-dir=${mount.dir}`,
+    '--label', `hive-mount-ro=${mount.readOnly ? '1' : '0'}`,
+    '--label', `hive-network=${network}`,
+    '-v', `${mount.dir}:/workspace${mount.readOnly ? ':ro' : ''}`,
+    '-w', '/workspace',
+  ];
+  if (network !== 'none') {
+    for (const p of PUBLISHED_PORTS) dockerArgs.push('-p', `127.0.0.1:0:${p}`);
+  }
+  dockerArgs.push(
+    '--memory=512m',
+    '--cpus=1.0',
     `--network=${network}`,
-    `--pids-limit=200`,
-    `--cap-drop=ALL`,
-    `--security-opt no-new-privileges`,
+    '--pids-limit=200',
+    '--cap-drop=ALL',
+    '--security-opt', 'no-new-privileges',
     image,
-  ].join(' ').replace(/\s+/g, ' '), { stdio: 'ignore' });
+  );
+  execFileSync('docker', dockerArgs, { stdio: 'ignore' });
 
   delete _portCache[agentId];
   return mount.dir;
@@ -350,7 +389,7 @@ async function exec(agentId, cmd, timeoutMs = EXEC_TIMEOUT, options = {}) {
 // Background exec — returns immediately with the pid
 async function execBackground(agentId, cmd, logFile = '/tmp/hive_server.log') {
   await ensureContainer(agentId);
-  const wrapped = `nohup bash -c ${JSON.stringify(cmd)} > ${logFile} 2>&1 & echo $!`;
+  const wrapped = `nohup bash -c ${shellQuote(cmd)} > ${shellQuote(logFile)} 2>&1 & echo $!`;
   const { stdout } = await exec(agentId, wrapped);
   return parseInt(stdout.trim()) || null;
 }
@@ -367,7 +406,7 @@ function getStatus(agentId) {
 
 async function reset(agentId) {
   validateAgentId(agentId);
-  try { execSync(`docker rm -f ${containerName(agentId)}`, { stdio: 'ignore' }); } catch {} /* teardown: container may not exist */
+  try { execFileSync('docker', ['rm', '-f', containerName(agentId)], { stdio: 'ignore' }); } catch {} /* teardown: container may not exist */
   delete _portCache[agentId];
   delete _repoMounts[agentId];
   delete _networkOpts[agentId];
@@ -385,7 +424,7 @@ function cleanupContainer(agentId) {
     return false;
   }
   try {
-    execSync(`docker rm -f ${containerName(agentId)}`, { stdio: 'ignore' });
+    execFileSync('docker', ['rm', '-f', containerName(agentId)], { stdio: 'ignore' });
     delete _portCache[agentId];
     delete _repoMounts[agentId];
     delete _networkOpts[agentId];

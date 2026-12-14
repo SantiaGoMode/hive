@@ -140,12 +140,12 @@ module.exports = {
     },
   },
 
-  list_schedules: {
+  list_team_schedules: {
     group: 'colony_operator',
     definition: {
       type: 'function',
       function: {
-        name: 'list_schedules',
+        name: 'list_team_schedules',
         description: 'List this colony team\'s recurring scheduled missions (id, label, cron, enabled/paused, last run/error). Use before cancelling or pausing so you have the right schedule id.',
         parameters: { type: 'object', properties: {} },
       },
@@ -172,7 +172,7 @@ module.exports = {
       type: 'function',
       function: {
         name: 'cancel_schedule',
-        description: 'Permanently delete one of this team\'s recurring scheduled missions by id (get ids from list_schedules). To temporarily stop one instead, use pause_schedule.',
+        description: 'Permanently delete one of this team\'s recurring scheduled missions by id (get ids from list_team_schedules). To temporarily stop one instead, use pause_schedule.',
         parameters: {
           type: 'object',
           properties: { schedule_id: { type: 'string', description: 'The schedule id to delete.' } },
@@ -184,7 +184,7 @@ module.exports = {
       const { team, error } = teamFromContext(ctx);
       if (error) return { error };
       const row = require('../colonySchedules').removeColonySchedule(scheduleId, team.id);
-      if (!row) return { error: 'No such schedule for this team (check the id with list_schedules).' };
+      if (!row) return { error: 'No such schedule for this team (check the id with list_team_schedules).' };
       return { success: true, message: `Deleted schedule "${row.label}".` };
     },
   },
@@ -199,7 +199,7 @@ module.exports = {
         parameters: {
           type: 'object',
           properties: {
-            schedule_id: { type: 'string', description: 'The schedule id (from list_schedules).' },
+            schedule_id: { type: 'string', description: 'The schedule id (from list_team_schedules).' },
             paused: { type: 'boolean', description: 'true to pause, false to resume.' },
           },
           required: ['schedule_id', 'paused'],
@@ -210,7 +210,7 @@ module.exports = {
       const { team, error } = teamFromContext(ctx);
       if (error) return { error };
       const row = require('../colonySchedules').setColonyScheduleEnabled(scheduleId, !paused, team.id);
-      if (!row) return { error: 'No such schedule for this team (check the id with list_schedules).' };
+      if (!row) return { error: 'No such schedule for this team (check the id with list_team_schedules).' };
       return { success: true, enabled: !!row.enabled, message: row.enabled ? `Resumed "${row.label}".` : `Paused "${row.label}".` };
     },
   },

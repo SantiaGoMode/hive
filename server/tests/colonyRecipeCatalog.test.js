@@ -235,7 +235,8 @@ describe('expanded recipe catalog — staff profile seeding', () => {
     // Simulate a stale seeded profile: pristine (prompt === seeded_prompt) but
     // different from the current recipe definition.
     db.prepare("UPDATE staff_profiles SET system_prompt='OLD PROMPT', seeded_prompt='OLD PROMPT' WHERE id=?").run(profile.id);
-    const resynced = staff.getProfileByRole('code_review', 'review_lead'); // triggers seedStaffProfiles()
+    staff.seedStaffProfiles();
+    const resynced = staff.getProfileByRole('code_review', 'review_lead');
     assert.match(resynced.system_prompt, /You are the Review Lead/);
     assert.equal(resynced.prompt_customized, false);
   });
@@ -471,16 +472,18 @@ describe('expanded recipe catalog — staff personas and skills', () => {
     // title-only skills) and re-arm the one-time backfill flag.
     db.prepare("UPDATE staff_profiles SET personality='', skills=json_array(role) WHERE recipe_id='sales_enablement' AND role_key='objection_handler'").run();
     db.prepare("DELETE FROM app_settings WHERE key='staff_personas_seeded_v2'").run();
+    staff.seedStaffProfiles();
     const backfilled = staff.getProfileByRole('sales_enablement', 'objection_handler');
     assert.match(backfilled.personality, /objections/i);
     assert.deepEqual(backfilled.skills, ['Objection Handling']);
 
     // A deliberately cleared personality stays cleared (flag consumed).
     db.prepare("UPDATE staff_profiles SET personality='' WHERE recipe_id='sales_enablement' AND role_key='objection_handler'").run();
+    staff.seedStaffProfiles();
     const cleared = staff.getProfileByRole('sales_enablement', 'objection_handler');
     assert.equal(cleared.personality, '');
     // Restore for other tests.
     db.prepare("DELETE FROM app_settings WHERE key='staff_personas_seeded_v2'").run();
-    staff.listProfiles();
+    staff.seedStaffProfiles();
   });
 });
