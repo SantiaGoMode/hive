@@ -15,6 +15,7 @@ const PUBLISHED_PORTS = [3000, 5000, 8000, 8080];
 
 // in-memory port map: agentId → { containerPort: hostPort }
 const _portCache = {};
+const _touchedContainers = new Set(); // agentIds whose container was started in this process
 
 // agentId → { path, writable } for the repo to mount as the agent's /workspace.
 // Set by the colony runner for coding workers so they edit the real project,
@@ -201,6 +202,25 @@ function isDockerAvailable() {
   return ok;
 }
 
+async function isDockerAvailableAsync() {
+  const now = Date.now();
+  if (now - _dockerProbe.at < DOCKER_PROBE_TTL) return _dockerProbe.ok;
+  let ok;
+  try { await execFileAsync('docker', ['info'], { timeout: 10_000 }); ok = true; }
+  catch { ok = _dockerProbe.everOk; /* transient probe failure — trust history */ }
+  _dockerProbe = { at: now, ok, everOk: _dockerProbe.everOk || ok };
+  return ok;
+}
+
+function hasPossibleContainer(agentId) {
+  if (_touchedContainers.has(agentId) || _repoMounts[agentId]) return true;
+  try {
+    return fs.existsSync(path.join(HIVE_DIR, 'agents', safeAgentId(agentId), 'sandbox'));
+  } catch {
+    return false;
+  }
+}
+
 function containerStatus(agentId) {
   try {
     return execFileSync(
@@ -317,6 +337,7 @@ function hostPort(agentId, containerPort) {
 async function ensureContainer(agentId) {
   validateAgentId(agentId);
   if (!isDockerAvailable()) throw new Error('Docker is not available or not running');
+  _touchedContainers.add(agentId);
   const name    = containerName(agentId);
   const mount   = workspaceMount(agentId);
   const network = sandboxNetwork(agentId);
@@ -436,6 +457,7 @@ function getStatus(agentId) {
 async function reset(agentId) {
   validateAgentId(agentId);
   try { await execFileAsync('docker', ['rm', '-f', containerName(agentId)], { timeout: 15_000 }); } catch {} /* teardown: container may not exist */
+  _touchedContainers.delete(agentId);
   delete _portCache[agentId];
   delete _repoMounts[agentId];
   delete _networkOpts[agentId];
@@ -444,19 +466,35 @@ async function reset(agentId) {
 }
 
 function cleanupContainer(agentId) {
-  if (!agentId || !isDockerAvailable()) return false;
+  if (!agentId) return false;
+  const possible = hasPossibleContainer(agentId);
+  _touchedContainers.delete(agentId);
+  delete _portCache[agentId];
+  delete _repoMounts[agentId];
+  delete _networkOpts[agentId];
+  if (!possible || !isDockerAvailable()) return false;
   const status = containerStatus(agentId);
-  if (status === 'missing') {
-    delete _portCache[agentId];
-    delete _repoMounts[agentId];
-    delete _networkOpts[agentId];
-    return false;
-  }
+  if (status === 'missing') return false;
   try {
     execFileSync('docker', ['rm', '-f', containerName(agentId)], { stdio: 'ignore' });
-    delete _portCache[agentId];
-    delete _repoMounts[agentId];
-    delete _networkOpts[agentId];
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function cleanupContainerAsync(agentId) {
+  if (!agentId) return false;
+  const possible = hasPossibleContainer(agentId);
+  _touchedContainers.delete(agentId);
+  delete _portCache[agentId];
+  delete _repoMounts[agentId];
+  delete _networkOpts[agentId];
+  if (!possible || !(await isDockerAvailableAsync())) return false;
+  const status = await containerStatusAsync(agentId);
+  if (status === 'missing') return false;
+  try {
+    await execFileAsync('docker', ['rm', '-f', containerName(agentId)], { timeout: 15_000 });
     return true;
   } catch {
     return false;
@@ -481,6 +519,6 @@ module.exports = {
   sandboxDir, hostPort, loadPortMap,
   isDockerAvailable, containerName,
   resolveWorkspacePath, listWorkspaceFiles,
-  cleanupContainer,
+  cleanupContainer, cleanupContainerAsync,
   warmImage,
 };

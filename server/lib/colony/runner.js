@@ -150,7 +150,7 @@ async function runColony(colonyId, onEventArg, signal) {
   // ── Git write-back: commit, push, and open Draft PR ────────────────────────
   const performWriteback = createPerformWriteback({ colonyId, colonyBranch, addEntry, onEvent, state });
 
-  const cleanupSandboxContainers = () => {
+  const cleanupSandboxContainers = async () => {
     let ids = [];
     try {
       const latest = db.prepare('SELECT agent_ids FROM colonies WHERE id=?').get(colonyId);
@@ -159,7 +159,7 @@ async function runColony(colonyId, onEventArg, signal) {
     if (!ids.length) return;
     let removed = 0;
     for (const id of ids) {
-      try { if (sandbox.cleanupContainer(id)) removed++; } catch (e) { logSwallowed('colonyRunner:cleanupContainer', e, { agentId: id }); }
+      try { if (await sandbox.cleanupContainerAsync(id)) removed++; } catch (e) { logSwallowed('colonyRunner:cleanupContainer', e, { agentId: id }); }
       try { sandbox.setAgentRepo(id, null); } catch (e) { logSwallowed('colonyRunner:clearAgentRepo', e, { agentId: id }); }
     }
     if (removed > 0) {
@@ -465,7 +465,7 @@ async function runColony(colonyId, onEventArg, signal) {
       }
     }
 
-    cleanupSandboxContainers();
+    await cleanupSandboxContainers();
     addEntry({ kind: 'done', status });
     onEvent({ type: 'done', status });
 
@@ -477,7 +477,7 @@ async function runColony(colonyId, onEventArg, signal) {
       try { stoppedOutcome = emitVerifiedOutcome({ colonyId, row: state.row, state, colonyBranch, addEntry }); } catch (e) { logSwallowed('colonyRunner:verifiedOutcome', e, { colonyId }); }
       // Partial runs often carry the most valuable lessons (what blocked them).
       try { await updateColonyMemoryAfterRun(colonyId, state.row, state.goalSummary, 'stopped', addEntry, stoppedOutcome); } catch (e) { logSwallowed('colonyRunner:memoryUpdate', e, { colonyId }); }
-      cleanupSandboxContainers();
+      await cleanupSandboxContainers();
       addEntry({ kind: 'done', status: 'stopped' });
       onEvent({ type: 'done', status: 'stopped' });
     } else {
@@ -486,7 +486,7 @@ async function runColony(colonyId, onEventArg, signal) {
       let errorOutcome = null;
       try { errorOutcome = emitVerifiedOutcome({ colonyId, row: state.row, state, colonyBranch, addEntry }); } catch (e2) { logSwallowed('colonyRunner:verifiedOutcome', e2, { colonyId }); }
       try { await updateColonyMemoryAfterRun(colonyId, state.row, state.goalSummary, 'error', addEntry, errorOutcome); } catch (e2) { logSwallowed('colonyRunner:memoryUpdate', e2, { colonyId }); }
-      cleanupSandboxContainers();
+      await cleanupSandboxContainers();
       addEntry({ kind: 'error', message: e.message });
       onEvent({ type: 'error', message: e.message });
     }

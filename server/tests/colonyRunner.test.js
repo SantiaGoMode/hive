@@ -40,6 +40,7 @@ let fakeOllamaUrl;
 function startFakeOllama() {
   return new Promise((resolve) => {
     const server = http.createServer(async (req, res) => {
+      res.setHeader('Connection', 'close');
       let body = '';
       req.on('data', chunk => body += chunk);
       req.on('end', async () => {
@@ -227,7 +228,7 @@ describe('guard — hallucinated agent ID', () => {
     const askResult = colony.log.find(e =>
       e.kind === 'tool_result' && e.tool === 'ask_agent' && !e.result?.error,
     );
-    assert.ok(askResult, 'ask_agent with agent name should resolve to the real agent (not error)');
+    assert.ok(askResult, `ask_agent with agent name should resolve to the real agent (not error); log=${JSON.stringify(colony.log.slice(-6))}`);
   });
 });
 
