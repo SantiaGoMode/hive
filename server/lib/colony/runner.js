@@ -497,6 +497,9 @@ async function runColony(colonyId, onEventArg, signal) {
     if (state.reviewWorktree && state.originalRepoPath) {
       gitRemoveReviewWorktree(state.originalRepoPath, state.reviewWorktree);
     }
+    if (state.worktree && state.originalRepoPath) {
+      gitRemoveReviewWorktree(state.originalRepoPath, state.worktree);
+    }
     // Deregister this run so stopColonyRun() no longer finds it, and detach
     // the external-signal listener to avoid leaks on long-lived signals.
     runningColonies.delete(colonyId);

@@ -4,7 +4,7 @@
 // roles/prompts at runtime. This module builds worker configs (staffing,
 // per-role models, repo guidelines, sandbox preflight, MCP attachment), writes
 // the agents, and links them to the colony.
-const { writeAgent, stripProviderPrefix } = require('../agentParser');
+const { writeAgent, readAgent, stripProviderPrefix } = require('../agentParser');
 const { readRepoGuidelines } = require('../codingGuidelines');
 const colonyModels = require('../colonyModels');
 const staffDirectory = require('../staffDirectory');
@@ -149,6 +149,21 @@ Per turn: at most ONE blackboard_read, ONE blackboard_write (a single consolidat
 update), and ONE checkpoint at the very end. Re-posting the same status is failure,
 not progress. NEVER end your turn silently: finish with handoff() when your work is
 complete, or a plain-text answer stating exactly what you did and what remains.`;
+  // On crash recovery, reuse existing worker IDs recorded on the colony row so
+  // persisted `colony_agent_histories` remain attached instead of minting orphan
+  // duplicate ephemeral agents.
+  let existingWorkerAgents = [];
+  try {
+    const priorIds = JSON.parse(row.agent_ids || '[]');
+    if (Array.isArray(priorIds)) {
+      existingWorkerAgents = priorIds
+        .filter(id => id && id !== row.orchestrator_id)
+        .map(id => readAgent(id))
+        .filter(Boolean);
+    }
+  } catch { /* fresh run */ }
+  const claimedExistingIds = new Set();
+
   for (const workerConfig of workerConfigs) {
     workerConfig.system_prompt += `\n\n[Execution policy — enforced by Hive]\nMode: ${executionPolicy.mode}. ` +
       (executionPolicy.mode === EXECUTION_MODES.REPOSITORY_WRITE
@@ -173,7 +188,13 @@ complete, or a plain-text answer stating exactly what you did and what remains.`
         workerConfig.system_prompt += `\n\n[MCP Tools]\nYou have connected MCP tools for repository/code access (${matched.map(s => s.name).join(', ')}). Prefer them for reading code, issues, PRs, and files over guessing.${pathHint} Report tool errors as access failures rather than assuming nothing exists.`;
       }
     }
-    const worker = writeAgent(null, workerConfig);
+    const reusable = existingWorkerAgents.find(a =>
+      !claimedExistingIds.has(a.id)
+      && ((workerConfig.persona_role && a.persona_role === workerConfig.persona_role)
+        || (workerConfig.name && a.name === workerConfig.name)),
+    );
+    if (reusable) claimedExistingIds.add(reusable.id);
+    const worker = writeAgent(reusable ? reusable.id : null, workerConfig);
     addAgentToColony(colonyId, worker.id);
     // Link the staff profile to its freshly seeded worker agent.
     if (workerConfig.role_key) {
@@ -228,7 +249,8 @@ function createOrchestrator(ctx) {
   const orchestratorTools = isCustomAutoRecipe(recipe.id)
     ? ['colony_tools', 'agent_tools', 'sandbox', 'memory', 'protocol']
     : ['colony_tools', 'delegation', 'protocol'];
-  const orch = writeAgent(null, {
+  const existingOrch = row.orchestrator_id ? readAgent(row.orchestrator_id) : null;
+  const orch = writeAgent(existingOrch ? existingOrch.id : null, {
     name:         'Ari Morgan',
     persona_role: isCustomAutoRecipe(recipe.id) ? 'Colony Orchestrator' : `${recipe.name} Operator`,
     model:        operatorModel,

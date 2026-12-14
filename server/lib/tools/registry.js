@@ -37,7 +37,7 @@ const TOOLS = mergeToolModules([
 
 const REPO_MUTATION_TOOLS = new Set([
   'shell', 'run_python', 'install_package', 'start_server', 'stop_server',
-  'write_file', 'delete_file', 'move_file',
+  'write_file', 'edit_file', 'delete_file', 'move_file',
 ]);
 const GITHUB_WRITE_TOOLS = new Set(['github_comment', 'github_update_issue', 'github_create_issue']);
 
@@ -51,7 +51,10 @@ function capabilityError(name, colonyContext) {
     // Repo-less artifact workers may use their isolated scratch filesystem and
     // then persist outputs through save_artifact. A connected read-only repo is
     // the boundary that must never be mutated.
-    if (!caps.repo_read && caps.artifact_write && ['write_file', 'delete_file', 'move_file'].includes(name)) return null;
+    if (!caps.repo_read && caps.artifact_write && ['write_file', 'edit_file', 'delete_file', 'move_file'].includes(name)) return null;
+    // Allow read-only inspection via shell when the repo is mounted read-only:
+    // the Docker mount is :ro AND sandboxTools.shell blocks source-mutation commands.
+    if (name === 'shell' && caps.repo_read) return null;
     return `Tool "${name}" is denied by this run's capability policy (repo_write=false). Use read-only inspection and save_artifact instead.`;
   }
   return null;

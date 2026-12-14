@@ -1,10 +1,11 @@
 FROM python:3.11-slim
 
-# System packages + Node.js 20
+# System packages + Node.js 22 + modern search tools (ripgrep, fd, jq)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl wget git build-essential sqlite3 procps lsof \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y nodejs \
+    curl wget git build-essential sqlite3 procps lsof ripgrep fd-find jq \
+    && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
 # Python packages — web, data, scraping, testing
@@ -19,5 +20,11 @@ RUN pip install --no-cache-dir \
 # Global Node packages
 RUN npm install -g typescript ts-node nodemon http-server
 
+# Run sandbox workloads as a non-root user
+RUN useradd -m -s /bin/bash hive \
+    && mkdir -p /workspace \
+    && chown hive:hive /workspace
+
+USER hive
 WORKDIR /workspace
 CMD ["tail", "-f", "/dev/null"]

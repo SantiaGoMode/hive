@@ -9,7 +9,7 @@ const protocol = require('../colonyProtocol');
 const db = require('../../db');
 const { detectGitHubRepo, resolveReviewPullRequest } = require('../githubBoard');
 const { logSwallowed } = require('../logSwallowed');
-const { gitCheckoutBranch, gitCreateReviewWorktree, gitFetchPullRequest, gitTreeSnapshot } = require('./git');
+const { gitCreateBranchWorktree, gitCreateReviewWorktree, gitFetchPullRequest, gitTreeSnapshot } = require('./git');
 
 // Probe installed models for the 'tools' capability (failure path only, so a
 // user picking a non-tool model gets alternatives they can select immediately).
@@ -261,15 +261,19 @@ async function runModelPreflightAndCheckout(ctx) {
       throw new Error(`Unable to create an isolated code-review worktree: ${gitErr.message}`);
     }
   } else if (state.githubPublish && row.repo_path) {
+    const sourceRepoPath = row.repo_path;
     try {
-      gitCheckoutBranch(row.repo_path, colonyBranch);
-      addEntry({ kind: 'preflight', message: `🌿 Checked out branch "${colonyBranch}" — agents will commit work here.` });
+      const worktree = gitCreateBranchWorktree(sourceRepoPath, colonyBranch);
+      state.originalRepoPath = sourceRepoPath;
+      state.worktree = worktree;
+      row.repo_path = worktree.path;
+      addEntry({ kind: 'preflight', message: `🌿 Created isolated worktree on branch "${colonyBranch}" — source repository checkout will not be touched.` });
     } catch (gitErr) {
       // Non-fatal: emit HITL blocker, store it on the blackboard, but continue
       // running so agents can still do work. They just won't have a dedicated branch.
-      const msg = `Failed to checkout git branch "${colonyBranch}": ${gitErr.message}\n\nTo fix: open a terminal, navigate to ${row.repo_path}, run "git checkout -b ${colonyBranch}", then click "Retry" in the colony panel.`;
+      const msg = `Failed to create git worktree for branch "${colonyBranch}": ${gitErr.message}\n\nTo fix: open a terminal, navigate to ${sourceRepoPath}, verify the repository is a valid git repo, then click "Retry" in the colony panel.`;
       addEntry({ kind: 'preflight', message: `⚠️ ${msg}` });
-      protocol.writeBlackboard(colonyId, 'system', 'blocker', msg, { action_required: 'fix_git_branch', branch: colonyBranch, repo_path: row.repo_path });
+      protocol.writeBlackboard(colonyId, 'system', 'blocker', msg, { action_required: 'fix_git_branch', branch: colonyBranch, repo_path: sourceRepoPath });
       const blocker = { message: msg, action: 'fix_git_branch', branch: colonyBranch };
       // Persist the structured blocker too, so it reappears in the panel on refresh/replay.
       addEntry({ kind: 'blocker', blocker });

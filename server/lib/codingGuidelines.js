@@ -24,7 +24,7 @@ const CODING_GUIDELINES = `[Coding Guidelines — follow strictly]
 9. When an install/build fails with ETARGET / E404 / "no matching version", the named
    package or version does not exist — REMOVE or correct that dependency and re-run.
    Do not retry the same command unchanged, and do not pin a different guessed version.
-10. SANDBOX CONSTRAINTS: the sandbox ships Node.js 20 and Python 3.11 with NO sudo,
+10. SANDBOX CONSTRAINTS: the sandbox ships Node.js 22, Python 3.11, git, ripgrep (rg), fd, and jq with NO sudo,
    nvm, apt, or docker. Never attempt to install system packages or switch runtimes —
    work within the installed versions. If a tool genuinely requires a newer runtime,
    report it as a blocker instead of faking the upgrade.
@@ -43,7 +43,7 @@ const CODING_GUIDELINES = `[Coding Guidelines — follow strictly]
      timeout_seconds (up to 600), don't abandon it.
 13. If a project AGENTS.md / CONTRIBUTING.md is provided below, it OVERRIDES these defaults wherever they conflict.`;
 
-const REPO_GUIDELINE_FILES = ['AGENTS.md', 'CONTRIBUTING.md', '.cursorrules', '.github/copilot-instructions.md'];
+const REPO_GUIDELINE_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', '.cursorrules', '.github/copilot-instructions.md'];
 const MAX_REPO_GUIDELINE_CHARS = 6000;
 
 function codingGuidelinesBlock() {

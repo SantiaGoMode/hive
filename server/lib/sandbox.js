@@ -1,4 +1,6 @@
-const { execFileSync, spawn } = require('child_process');
+const { execFile, execFileSync, spawn } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
@@ -148,6 +150,8 @@ function resolveWorkspacePath(workspaceRoot, userPath, options = {}) {
   return candidate;
 }
 
+const LIST_SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '__pycache__', '.venv', 'venv', '.turbo']);
+
 function listWorkspaceFiles(agentId, directory = '.', options = {}) {
   const root = workspaceDir(agentId);
   const start = resolveWorkspacePath(root, directory, { allowMissing: false });
@@ -163,7 +167,7 @@ function listWorkspaceFiles(agentId, directory = '.', options = {}) {
 
     for (const entry of entries) {
       if (files.length >= limit) break;
-      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name.startsWith('.')) continue;
+      if (LIST_SKIP_DIRS.has(entry.name)) continue;
       const child = path.join(absPath, entry.name);
       const rel = path.relative(root, child);
       files.push(rel);
@@ -207,19 +211,22 @@ function containerStatus(agentId) {
   } catch { return 'missing'; }
 }
 
-function containerLabels(agentId) {
+async function containerStatusAsync(agentId) {
   try {
-    const raw = execFileSync(
-      'docker',
-      ['inspect', '--format', '{{json .Config.Labels}}', containerName(agentId)],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
-    ).trim();
-    return JSON.parse(raw) || {};
+    const { stdout } = await execFileAsync('docker', ['inspect', '--format', '{{.State.Status}}', containerName(agentId)], { timeout: 10_000 });
+    return String(stdout || '').trim();
+  } catch { return 'missing'; }
+}
+
+async function containerLabelsAsync(agentId) {
+  try {
+    const { stdout } = await execFileAsync('docker', ['inspect', '--format', '{{json .Config.Labels}}', containerName(agentId)], { timeout: 10_000 });
+    return JSON.parse(String(stdout || '').trim()) || {};
   } catch { return {}; }
 }
 
-function containerConfigMatches(agentId, mount, network) {
-  const labels = containerLabels(agentId);
+async function containerConfigMatchesAsync(agentId, mount, network) {
+  const labels = await containerLabelsAsync(agentId);
   return labels['hive-mount-dir'] === mount.dir
     && labels['hive-mount-ro'] === (mount.readOnly ? '1' : '0')
     && labels['hive-network'] === network;
@@ -238,23 +245,44 @@ function imageExists(tag) {
   } catch { return false; }
 }
 
-function buildImage() {
-  const dockerfilePath = path.join(__dirname, 'Dockerfile.sandbox');
-  if (!fs.existsSync(dockerfilePath)) return false;
-  console.log('[sandbox] Building hive-sandbox image (one-time setup, this may take a minute)…');
+async function imageExistsAsync(tag) {
   try {
-    execFileSync('docker', ['build', '-t', IMAGE, '-f', dockerfilePath, __dirname], { stdio: 'inherit' });
-    console.log('[sandbox] Image built successfully.');
+    await execFileAsync('docker', ['image', 'inspect', tag], { timeout: 10_000 });
     return true;
-  } catch (e) {
-    console.error('[sandbox] Image build failed, falling back to python:3.11-slim', e.message);
-    return false;
-  }
+  } catch { return false; }
 }
 
-function resolveImage() {
-  if (imageExists(IMAGE)) return IMAGE;
-  if (buildImage()) return IMAGE;
+let _imageBuildPromise = null;
+
+function buildImageAsync() {
+  if (_imageBuildPromise) return _imageBuildPromise;
+  const dockerfilePath = path.join(__dirname, 'Dockerfile.sandbox');
+  if (!fs.existsSync(dockerfilePath)) return Promise.resolve(false);
+  console.log('[sandbox] Building hive-sandbox image asynchronously (one-time setup)…');
+  _imageBuildPromise = new Promise((resolve) => {
+    const proc = spawn('docker', ['build', '-t', IMAGE, '-f', dockerfilePath, __dirname], { stdio: 'inherit' });
+    proc.on('close', (code) => {
+      _imageBuildPromise = null;
+      if (code === 0) {
+        console.log('[sandbox] Image built successfully.');
+        resolve(true);
+      } else {
+        console.error(`[sandbox] Image build failed (exit ${code}), falling back to ${FALLBACK_IMG}`);
+        resolve(false);
+      }
+    });
+    proc.on('error', (e) => {
+      _imageBuildPromise = null;
+      console.error('[sandbox] Image build failed, falling back to python:3.11-slim', e.message);
+      resolve(false);
+    });
+  });
+  return _imageBuildPromise;
+}
+
+async function resolveImageAsync() {
+  if (await imageExistsAsync(IMAGE)) return IMAGE;
+  if (await buildImageAsync()) return IMAGE;
   return FALLBACK_IMG;
 }
 
@@ -292,12 +320,12 @@ async function ensureContainer(agentId) {
   const name    = containerName(agentId);
   const mount   = workspaceMount(agentId);
   const network = sandboxNetwork(agentId);
-  let status    = containerStatus(agentId);
+  let status    = await containerStatusAsync(agentId);
 
   // Never reuse a container whose workspace mount, read-only flag, or network
   // mode has drifted — e.g. downgrading a repo to :ro or network=none.
-  if (status !== 'missing' && !containerConfigMatches(agentId, mount, network)) {
-    try { execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' }); } catch {} /* container may already be gone */
+  if (status !== 'missing' && !(await containerConfigMatchesAsync(agentId, mount, network))) {
+    try { await execFileAsync('docker', ['rm', '-f', name], { timeout: 15_000 }); } catch {} /* container may already be gone */
     delete _portCache[agentId];
     status = 'missing';
   }
@@ -305,7 +333,7 @@ async function ensureContainer(agentId) {
   if (status === 'running') return mount.dir;
 
   if (status === 'exited' || status === 'created') {
-    execFileSync('docker', ['start', name], { stdio: 'ignore' });
+    await execFileAsync('docker', ['start', name], { timeout: 15_000 });
     delete _portCache[agentId]; // re-read ports
     return mount.dir;
   }
@@ -313,7 +341,7 @@ async function ensureContainer(agentId) {
   // Create a fresh container. Locked down by default: no capabilities, no
   // privilege escalation, no network. Published ports bind to loopback only so
   // agent dev servers are never exposed on the LAN.
-  const image = resolveImage();
+  const image = await resolveImageAsync();
   const dockerArgs = [
     'run', '-d',
     '--name', name,
@@ -329,7 +357,8 @@ async function ensureContainer(agentId) {
     for (const p of PUBLISHED_PORTS) dockerArgs.push('-p', `127.0.0.1:0:${p}`);
   }
   dockerArgs.push(
-    '--memory=512m',
+    '--memory=1g',
+    '--memory-swap=1g',
     '--cpus=1.0',
     `--network=${network}`,
     '--pids-limit=200',
@@ -337,7 +366,7 @@ async function ensureContainer(agentId) {
     '--security-opt', 'no-new-privileges',
     image,
   );
-  execFileSync('docker', dockerArgs, { stdio: 'ignore' });
+  await execFileAsync('docker', dockerArgs, { timeout: 30_000 });
 
   delete _portCache[agentId];
   return mount.dir;
@@ -406,7 +435,7 @@ function getStatus(agentId) {
 
 async function reset(agentId) {
   validateAgentId(agentId);
-  try { execFileSync('docker', ['rm', '-f', containerName(agentId)], { stdio: 'ignore' }); } catch {} /* teardown: container may not exist */
+  try { await execFileAsync('docker', ['rm', '-f', containerName(agentId)], { timeout: 15_000 }); } catch {} /* teardown: container may not exist */
   delete _portCache[agentId];
   delete _repoMounts[agentId];
   delete _networkOpts[agentId];
@@ -434,12 +463,15 @@ function cleanupContainer(agentId) {
   }
 }
 
-// Pre-build the image in the background at startup if not present
+// Pre-build the image asynchronously in the background at startup if not present
 function warmImage() {
   if (!isDockerAvailable()) return;
-  if (!imageExists(IMAGE)) {
-    setTimeout(() => buildImage(), 2000);
-  }
+  const timer = setTimeout(() => {
+    imageExistsAsync(IMAGE).then(exists => {
+      if (!exists) buildImageAsync();
+    }).catch(() => {});
+  }, 2000);
+  timer.unref?.();
 }
 
 module.exports = {

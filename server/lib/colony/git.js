@@ -80,6 +80,40 @@ function gitCreateReviewWorktree(repoPath, startRef = 'HEAD') {
   }
 }
 
+// Create an isolated writable git worktree on `branchName` without ever
+// stashing, switching, or mutating the user's live working tree.
+function gitCreateBranchWorktree(repoPath, branchName) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-colony-work-'));
+  const worktreePath = path.join(root, 'repo');
+  try {
+    const base = gitDefaultBranch(repoPath);
+    // Best-effort refresh of remote tracking ref without touching live checkout.
+    try { gitExec(['fetch', 'origin', base], repoPath); } catch {} /* offline or no remote */
+    let branchExists = false;
+    try {
+      gitExec(['rev-parse', '--verify', `refs/heads/${branchName}`], repoPath);
+      branchExists = true;
+    } catch {}
+    if (branchExists) {
+      gitExec(['worktree', 'add', worktreePath, branchName], repoPath);
+    } else {
+      let startRef = 'HEAD';
+      for (const candidate of [`origin/${base}`, base, 'HEAD']) {
+        try {
+          gitExec(['rev-parse', '--verify', candidate], repoPath);
+          startRef = candidate;
+          break;
+        } catch {}
+      }
+      gitExec(['worktree', 'add', '-b', branchName, worktreePath, startRef], repoPath);
+    }
+    return { root, path: worktreePath, branch: branchName };
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 function gitRemoveReviewWorktree(repoPath, worktree) {
   if (!worktree?.path) return;
   try { gitExec(['worktree', 'remove', '--force', worktree.path], repoPath); }
@@ -166,6 +200,7 @@ module.exports = {
   gitCheckoutBranch,
   gitCheckoutBranchFromRef,
   gitCreateReviewWorktree,
+  gitCreateBranchWorktree,
   gitRemoveReviewWorktree,
   gitFetchPullRequest,
   gitCommitAndPush,

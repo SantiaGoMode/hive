@@ -2,6 +2,82 @@
 const fs = require('fs');
 const path = require('path');
 const { stripWorkspacePrefix } = require('./shared');
+const { truncateToolResult } = require('../contextManager');
+
+const MAX_READ_BYTES = 4 * 1024 * 1024;   // 4MB guard before loading into Node heap
+const MAX_READ_CHARS = 24_000;
+const MAX_EDIT_BYTES = 2 * 1024 * 1024;
+const SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build', 'coverage', '__pycache__', '.venv', 'venv', '.turbo']);
+
+function globToRegExp(pattern) {
+  const normalized = String(pattern || '**/*').replace(/\\/g, '/').replace(/^\/+/, '');
+  let re = '^';
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i];
+    if (ch === '*') {
+      if (normalized[i + 1] === '*') {
+        if (normalized[i + 2] === '/') {
+          re += '(?:.*/)?';
+          i += 2;
+        } else {
+          re += '.*';
+          i += 1;
+        }
+      } else {
+        re += '[^/]*';
+      }
+    } else if (ch === '?') {
+      re += '[^/]';
+    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
+      re += `\\${ch}`;
+    } else {
+      re += ch;
+    }
+  }
+  re += '$';
+  return new RegExp(re);
+}
+
+function walkWorkspaceFiles(root, startDir, { maxFiles = 2000 } = {}) {
+  const files = [];
+  let truncated = false;
+  function walk(absPath) {
+    if (files.length >= maxFiles) { truncated = true; return; }
+    let entries;
+    try { entries = fs.readdirSync(absPath, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (files.length >= maxFiles) { truncated = true; break; }
+      if (SKIP_DIRS.has(entry.name)) continue;
+      if (entry.isSymbolicLink()) continue;
+      const child = path.join(absPath, entry.name);
+      if (entry.isDirectory()) {
+        walk(child);
+      } else if (entry.isFile()) {
+        files.push({ abs: child, rel: path.relative(root, child).split(path.sep).join('/') });
+      }
+    }
+  }
+  if (fs.statSync(startDir).isDirectory()) {
+    walk(startDir);
+  } else {
+    files.push({ abs: startDir, rel: path.relative(root, startDir).split(path.sep).join('/') });
+  }
+  return { files, truncated };
+}
+
+function isLikelyBinary(buf) {
+  const len = Math.min(buf.length, 4096);
+  for (let i = 0; i < len; i++) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
+function compactDiff(filePath, oldStr, newStr) {
+  const oldLines = oldStr.split('\n').slice(0, 20).map(l => `- ${l}`);
+  const newLines = newStr.split('\n').slice(0, 20).map(l => `+ ${l}`);
+  return `--- ${filePath}\n+++ ${filePath}\n${oldLines.join('\n')}\n${newLines.join('\n')}`;
+}
 
 function mediaBackendInstallHint() {
   return 'Hive media backends run on the host, not inside the sandbox. Do NOT install Orpheus, SNAC, FLUX, torch, npm packages, or model files in the sandbox for speech/image generation. Use the host-side generate_speech or generate_image tool; if this role lacks the media tool, delegate to a media-capable role or report the missing media tool assignment, not sandbox network access.';
@@ -38,7 +114,7 @@ module.exports = {
       type: 'function',
       function: {
         name: 'shell',
-        description: 'Run a bash command inside your isolated sandbox container. Working directory is /workspace. Has Python 3, Node.js 20, npm, git, curl pre-installed. Output capped at 8000 chars. Default timeout 60s — pass timeout_seconds (max 600) for commands that legitimately need longer (installs, builds). Commands must be non-interactive (use --yes/--no-input flags).',
+        description: 'Run a bash command inside your isolated sandbox container. Working directory is /workspace. Has Python 3, Node.js 22, npm, git, rg (ripgrep), fd, jq, curl pre-installed. Long output is head+tail truncated so stack traces and summaries at the end are preserved. Default timeout 60s — pass timeout_seconds (max 600) for commands that legitimately need longer (installs, builds). Commands must be non-interactive (use --yes/--no-input flags).',
         parameters: {
           type: 'object',
           properties: {
@@ -77,7 +153,11 @@ module.exports = {
       }
       const secs = Math.min(600, Math.max(5, Number(timeout_seconds) || 60));
       const { stdout, stderr, exitCode } = await sandbox.exec(callerAgentId, command, secs * 1000);
-      const result = { stdout: stdout.slice(0, 8000), stderr: stderr.slice(0, 2000), exitCode };
+      const result = {
+        stdout: truncateToolResult(stdout, 10_000),
+        stderr: truncateToolResult(stderr, 4_000),
+        exitCode,
+      };
       // npm peer-dependency conflict (ERESOLVE) is a recoverable, non-network
       // failure — a real run stalled here because the model treated it as a
       // hard blocker. Hand back the sanctioned escape hatch at the failure site.
@@ -126,7 +206,11 @@ module.exports = {
       // (base64 or otherwise) hits ARG_MAX on large payloads.
       await sandbox.exec(callerAgentId, `cat > ${tmpFile}`, undefined, { input: code });
       const { stdout, stderr, exitCode } = await sandbox.exec(callerAgentId, `python3 ${tmpFile}`);
-      return { stdout: stdout.slice(0, 8000), stderr: stderr.slice(0, 2000), exitCode };
+      return {
+        stdout: truncateToolResult(stdout, 10_000),
+        stderr: truncateToolResult(stderr, 4_000),
+        exitCode,
+      };
     },
   },
 
@@ -301,29 +385,236 @@ module.exports = {
     },
   },
 
+  edit_file: {
+    groups: ['sandbox', 'sandbox_files'],
+    definition: {
+      type: 'function',
+      function: {
+        name: 'edit_file',
+        description: 'Make a targeted search-and-replace edit to an existing file in /workspace without rewriting the whole file. Include enough surrounding context in old_string so it matches uniquely (or set replace_all: true).',
+        parameters: {
+          type: 'object',
+          properties: {
+            path:        { type: 'string', description: 'File path relative to /workspace' },
+            old_string:  { type: 'string', description: 'Exact existing text to replace (including whitespace/indentation)' },
+            new_string:  { type: 'string', description: 'Replacement text (use empty string to delete)' },
+            replace_all: { type: 'boolean', description: 'Replace every occurrence instead of requiring a unique match (default: false)' },
+          },
+          required: ['path', 'old_string', 'new_string'],
+        },
+      },
+    },
+    async handler({ path: filePath, old_string: oldStr, new_string: newStr, replace_all = false }, { callerAgentId }) {
+      const sandbox = require('../sandbox');
+      if (sandbox.workspaceMount(callerAgentId).readOnly) {
+        return { error: 'BLOCKED: this Colony role has a read-only repository. edit_file is not allowed.' };
+      }
+      if (typeof oldStr !== 'string' || oldStr.length === 0) {
+        return { error: 'old_string must be a non-empty string.' };
+      }
+      if (typeof newStr !== 'string') {
+        return { error: 'new_string must be a string.' };
+      }
+      const dir = sandbox.workspaceDir(callerAgentId);
+      try {
+        const resolved = sandbox.resolveWorkspacePath(dir, stripWorkspacePrefix(filePath), { allowMissing: false });
+        const stat = fs.statSync(resolved);
+        if (stat.size > MAX_EDIT_BYTES) {
+          return { error: `File is too large for edit_file (${stat.size} bytes > ${MAX_EDIT_BYTES} bytes).` };
+        }
+        const original = fs.readFileSync(resolved, 'utf8');
+        const parts = original.split(oldStr);
+        const occurrences = parts.length - 1;
+        if (occurrences === 0) {
+          return { error: `old_string not found in ${filePath}. Read the file first and match exact whitespace.` };
+        }
+        if (occurrences > 1 && !replace_all) {
+          return { error: `Found ${occurrences} occurrences of old_string in ${filePath}. Include more surrounding lines to make it unique, or set replace_all: true.` };
+        }
+        const updated = replace_all ? parts.join(newStr) : original.replace(oldStr, newStr);
+        const tmp = `${resolved}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmp, updated, 'utf8');
+        fs.renameSync(tmp, resolved);
+        return {
+          success: true,
+          path: filePath,
+          replacements: replace_all ? occurrences : 1,
+          diff: compactDiff(filePath, oldStr, newStr),
+        };
+      } catch (e) {
+        return { error: e.message };
+      }
+    },
+  },
+
   read_file: {
     groups: ['sandbox', 'sandbox_files'],
     definition: {
       type: 'function',
       function: {
         name: 'read_file',
-        description: 'Read a file from the sandbox workspace. Path is relative to /workspace.',
+        description: 'Read a file from the sandbox workspace. Path is relative to /workspace. Pass start_line and end_line (1-based inclusive) to read specific line windows of large files with line numbers.',
         parameters: {
           type: 'object',
           properties: {
-            path: { type: 'string', description: 'File path relative to /workspace' },
+            path:         { type: 'string', description: 'File path relative to /workspace' },
+            start_line:   { type: 'number', description: 'Optional 1-based start line (inclusive)' },
+            end_line:     { type: 'number', description: 'Optional 1-based end line (inclusive)' },
+            line_numbers: { type: 'boolean', description: 'Prefix each line with its 1-based line number (automatically enabled when start_line/end_line are given)' },
           },
           required: ['path'],
         },
       },
     },
-    async handler({ path: filePath }, { callerAgentId }) {
+    async handler({ path: filePath, start_line, end_line, line_numbers }, { callerAgentId }) {
       const sandbox  = require('../sandbox');
       const dir      = sandbox.workspaceDir(callerAgentId);
       try {
         const resolved = sandbox.resolveWorkspacePath(dir, stripWorkspacePrefix(filePath), { allowMissing: false });
-        const content = fs.readFileSync(resolved, 'utf8');
-        return { content: content.slice(0, 16000), truncated: content.length > 16000 };
+        const stat = fs.statSync(resolved);
+        if (!stat.isFile()) return { error: `Path is not a file: ${filePath}` };
+        if (stat.size > MAX_READ_BYTES) {
+          return { error: `File is too large to read directly (${stat.size} bytes). Inspect it via grep or shell head/tail.` };
+        }
+        const raw = fs.readFileSync(resolved, 'utf8');
+        const allLines = raw.split('\n');
+        const totalLines = allLines.length;
+        const hasRange = start_line != null || end_line != null;
+        const showNumbers = line_numbers === true || hasRange;
+
+        if (hasRange || showNumbers) {
+          const s = Math.max(1, Number.isFinite(Number(start_line)) ? Math.floor(Number(start_line)) : 1);
+          const defaultEnd = Math.min(totalLines, s + 399);
+          const e = Math.min(totalLines, Number.isFinite(Number(end_line)) ? Math.floor(Number(end_line)) : defaultEnd);
+          if (s > totalLines) {
+            return { content: '', start_line: s, end_line: e, total_lines: totalLines, truncated: false };
+          }
+          const slice = allLines.slice(s - 1, Math.max(s - 1, e));
+          const formatted = slice.map((line, idx) => `${s + idx}: ${line}`).join('\n');
+          const truncated = formatted.length > MAX_READ_CHARS || e < totalLines;
+          return {
+            content: formatted.slice(0, MAX_READ_CHARS),
+            start_line: s,
+            end_line: e,
+            total_lines: totalLines,
+            truncated,
+          };
+        }
+
+        return {
+          content: raw.slice(0, MAX_READ_CHARS),
+          total_lines: totalLines,
+          truncated: raw.length > MAX_READ_CHARS,
+        };
+      } catch (e) {
+        return { error: e.message };
+      }
+    },
+  },
+
+  grep: {
+    groups: ['sandbox', 'sandbox_files'],
+    definition: {
+      type: 'function',
+      function: {
+        name: 'grep',
+        description: 'Search text or regex patterns across files in /workspace (skips .git and node_modules). Returns file path, 1-based line number, and matching line text.',
+        parameters: {
+          type: 'object',
+          properties: {
+            pattern:          { type: 'string', description: 'Text or regular expression to search for' },
+            path:             { type: 'string', description: 'Optional subdirectory or file relative to /workspace (default: ".")' },
+            glob:             { type: 'string', description: 'Optional file glob filter, e.g. "*.js" or "src/**/*.jsx"' },
+            case_insensitive: { type: 'boolean', description: 'Case-insensitive search (default: false)' },
+            max_results:      { type: 'number', description: 'Maximum matching lines to return (default: 50, max: 200)' },
+          },
+          required: ['pattern'],
+        },
+      },
+    },
+    async handler({ pattern, path: subPath = '.', glob: globFilter, case_insensitive = false, max_results = 50 }, { callerAgentId }) {
+      const sandbox = require('../sandbox');
+      const dir = sandbox.workspaceDir(callerAgentId);
+      const limit = Math.min(200, Math.max(1, Number(max_results) || 50));
+      let regex;
+      try {
+        regex = new RegExp(pattern, case_insensitive ? 'i' : '');
+      } catch (e) {
+        return { error: `Invalid regex pattern: ${e.message}` };
+      }
+      const globRe = globFilter ? globToRegExp(globFilter.includes('/') ? globFilter : `**/${globFilter}`) : null;
+      try {
+        const rootReal = fs.realpathSync(dir);
+        const start = sandbox.resolveWorkspacePath(dir, stripWorkspacePrefix(subPath || '.'), { allowMissing: false });
+        const { files } = walkWorkspaceFiles(rootReal, start);
+        const matches = [];
+        let truncated = false;
+        for (const f of files) {
+          if (globRe && !globRe.test(f.rel)) continue;
+          let stat;
+          try { stat = fs.statSync(f.abs); } catch { continue; }
+          if (stat.size > MAX_EDIT_BYTES) continue;
+          let buf;
+          try { buf = fs.readFileSync(f.abs); } catch { continue; }
+          if (isLikelyBinary(buf)) continue;
+          const lines = buf.toString('utf8').split('\n');
+          for (let i = 0; i < lines.length; i++) {
+            if (regex.test(lines[i])) {
+              matches.push({ file: f.rel, line: i + 1, text: lines[i].slice(0, 300) });
+              if (matches.length >= limit) {
+                truncated = true;
+                break;
+              }
+            }
+          }
+          if (truncated) break;
+        }
+        return { matches, total_matches: matches.length, truncated };
+      } catch (e) {
+        return { error: e.message };
+      }
+    },
+  },
+
+  glob: {
+    groups: ['sandbox', 'sandbox_files'],
+    definition: {
+      type: 'function',
+      function: {
+        name: 'glob',
+        description: 'Find files matching a glob pattern (e.g. "**/*.test.js", ".github/workflows/*.yml") inside /workspace. Includes dotfiles and skips .git and node_modules.',
+        parameters: {
+          type: 'object',
+          properties: {
+            pattern:     { type: 'string', description: 'Glob pattern relative to /workspace' },
+            path:        { type: 'string', description: 'Optional starting subdirectory relative to /workspace (default: ".")' },
+            max_results: { type: 'number', description: 'Maximum files to return (default: 100, max: 500)' },
+          },
+          required: ['pattern'],
+        },
+      },
+    },
+    async handler({ pattern, path: subPath = '.', max_results = 100 }, { callerAgentId }) {
+      const sandbox = require('../sandbox');
+      const dir = sandbox.workspaceDir(callerAgentId);
+      const limit = Math.min(500, Math.max(1, Number(max_results) || 100));
+      const re = globToRegExp(pattern);
+      try {
+        const rootReal = fs.realpathSync(dir);
+        const start = sandbox.resolveWorkspacePath(dir, stripWorkspacePrefix(subPath || '.'), { allowMissing: false });
+        const { files } = walkWorkspaceFiles(rootReal, start);
+        const matched = [];
+        let truncated = false;
+        for (const f of files) {
+          if (re.test(f.rel)) {
+            matched.push(f.rel);
+            if (matched.length >= limit) {
+              truncated = true;
+              break;
+            }
+          }
+        }
+        return { files: matched.sort(), truncated };
       } catch (e) {
         return { error: e.message };
       }
