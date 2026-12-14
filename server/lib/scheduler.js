@@ -60,41 +60,43 @@ async function executeSchedule(schedule, { signal = null } = {}) {
     }
   }
 
-  // Colony team target: launch (or queue, if the team is busy) a mission for the
-  // team, using the schedule's prompt as the mission direction. Runs detached
-  // like a Discord-launched mission; progress relays to the team's forum thread
-  // automatically. Lazily required to avoid a boot-time cycle
-  // (scheduler → discord/missions → colonyRunner → …).
+  // Colony team target: launch (or queue, if the team is busy) a mission via
+  // core colonyLaunch.js (decoupled from Discord transport).
   if (schedule.team_id) {
-    const missions = require('./discord/missions');
-    let model = null;
-    try { model = require('./discord/operator').ensureOperatorAgent()?.model || null; }
-    catch (e) { logSwallowed('scheduler:operatorModel', e, { scheduleId: schedule.id }); }
+    const colonyLaunch = require('./colonyLaunch');
+    const model = colonyLaunch.resolveTeamLaunchModel(schedule.team_id);
     if (!model) {
       db.prepare('UPDATE scheduled_runs SET last_run=unixepoch(), last_error=?, run_count=run_count+1 WHERE id=?')
-        .run('No Operator model available to run the scheduled mission', schedule.id);
-      lifecycle.recordError('scheduler', `No operator model for schedule ${schedule.id}`);
-      throw new Error('No Operator model available to run the scheduled mission');
+        .run('No model available to run the scheduled mission', schedule.id);
+      lifecycle.recordError('scheduler', `No model available for schedule ${schedule.id}`);
+      throw new Error('No model available to run the scheduled mission');
     }
+    running.add(schedule.id);
     try {
       let output;
-      if (missions.activeRunForTeam(schedule.team_id)) {
-        const { item } = missions.queueTeamWork(schedule.team_id, schedule.prompt, schedule.label);
+      let resultRef = null;
+      if (colonyLaunch.activeRunForTeam(schedule.team_id)) {
+        const { item } = colonyLaunch.queueTeamWork(schedule.team_id, schedule.prompt, schedule.label, 'schedule', `Scheduled: ${schedule.label}`);
         output = `Team busy — queued work item ${item.id}`;
+        resultRef = item.id;
       } else {
-        const { runId } = missions.launchTeamMission(schedule.team_id, schedule.prompt, {
+        const { runId } = colonyLaunch.launchTeamMission(schedule.team_id, schedule.prompt, {
           model, source: 'schedule', matchReason: `Scheduled: ${schedule.label}`,
         });
         output = `Launched run ${runId}`;
+        resultRef = runId;
       }
       db.prepare('UPDATE scheduled_runs SET last_run=unixepoch(), last_output=?, last_error=NULL, run_count=run_count+1 WHERE id=?')
         .run(output, schedule.id);
+      return { resultRef };
     } catch (err) {
       lifecycle.recordError('scheduler', err);
       db.prepare('UPDATE scheduled_runs SET last_run=unixepoch(), last_error=?, run_count=run_count+1 WHERE id=?')
         .run(err.message, schedule.id);
+      throw err;
+    } finally {
+      running.delete(schedule.id);
     }
-    return { resultRef: null };
   }
 
   const agent = readAgent(schedule.agent_id);

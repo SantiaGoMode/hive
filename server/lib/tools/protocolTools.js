@@ -270,10 +270,6 @@ module.exports = {
         status: requiresHuman ? 'awaiting_human' : 'pending',
         historyRef,
       });
-      workflow.addEvidence(colonyContext.colonyId, {
-        kind: 'handoff', sourceAgentId: callerAgentId,
-        payload: { handoff_id: record.id, from: fromRole, to: to_role, contract: edge.payload, artifacts },
-      });
 
       const author = agentLabel(colonyContext, callerAgentId, fromRole);
       protocol.writeBlackboard(colonyContext.colonyId, author, 'message',

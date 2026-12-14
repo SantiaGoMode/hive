@@ -51,13 +51,6 @@ function transition(runId, nodeId, status, note = null) {
   return { ok: true, node: listNodes(runId).find(n => n.node_id === String(nodeId)) };
 }
 
-function addEvidence(runId, { nodeId = null, kind, sourceAgentId = null, payload = {}, verified = false }) {
-  const info = db.prepare(`INSERT INTO colony_evidence
-    (run_id, node_id, kind, source_agent_id, payload, verified) VALUES (?, ?, ?, ?, ?, ?)`)
-    .run(runId, nodeId == null ? null : String(nodeId), kind, sourceAgentId, JSON.stringify(payload || {}), verified ? 1 : 0);
-  return info.lastInsertRowid;
-}
-
 function evaluate(runId) {
   const nodes = listNodes(runId);
   if (!nodes.length) return { ok: false, outcome: 'failed', reason: 'No workflow nodes exist' };
@@ -67,4 +60,4 @@ function evaluate(runId) {
   return { ok: false, outcome: 'incomplete', reason: `${unfinished.length} workflow node(s) remain unfinished`, nodes };
 }
 
-module.exports = { syncPlan, listNodes, transition, addEvidence, evaluate };
+module.exports = { syncPlan, listNodes, transition, evaluate };

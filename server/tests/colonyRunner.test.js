@@ -956,19 +956,18 @@ describe('runColony — recipes', () => {
     assert.deepEqual([...(deliverable.artifacts || [])].sort(), [...bucket].sort(), 'deliverable.artifacts == actual bucket files');
   });
 
-  it('runs a strict catalog recipe (marketing_campaign) through its enforced handoff chain', async () => {
-    // Generic seeded-operator path: no per-recipe branch exists for this recipe.
+  it('runs a strict linear recipe (research_brief) through its enforced handoff chain', async () => {
     // Workers end their turn with "<X> handoff: …" text, which the ask_agent
     // auto-handoff fallback records onto the ledger, advancing the flow.
     const protocol = require('../lib/colonyProtocol');
-    const flow = protocol.getFlow('marketing_campaign');
+    const flow = protocol.getFlow('research_brief');
     const roleOrder = [flow[0].from, ...flow.map(e => e.to)];
     let operatorCalls = 0;
     const crewIds = {};
 
     fakeOllama.handler = async (_req, parsed) => {
       const system = parsed.messages?.[0]?.content || '';
-      if (system.includes('Marketing Campaign Team Operator')) {
+      if (system.includes('Research Mission Operator')) {
         operatorCalls++;
         if (Object.keys(crewIds).length === 0) {
           for (const key of roleOrder) {
@@ -993,17 +992,16 @@ describe('runColony — recipes', () => {
         if (round === roleOrder.length - 1) return ollamaToolCall('update_plan_step', { id: terminalStep, status: 'in_progress' });
         if (round === roleOrder.length) return ollamaToolCall('ask_agent', { agent_id: crewIds[terminal], message: `Do your ${terminal} work.` });
         if (round === roleOrder.length + 1) return ollamaToolCall('update_plan_step', { id: terminalStep, status: 'done' });
-        return ollamaToolCall('mark_goal_achieved', { summary: 'Campaign package complete.' });
+        return ollamaToolCall('mark_goal_achieved', { summary: 'Research brief package complete.' });
       }
-      if (system.includes('You are the Audience Researcher')) return ollamaText('Audience research handoff: profile and channel evidence attached.');
-      if (system.includes('You are the Messaging Strategist')) return ollamaText('Messaging handoff: core message and variations attached.');
-      if (system.includes('You are the Channel Planner')) return ollamaText('Channel plan handoff: allocation and specs attached.');
-      if (system.includes('You are the Content Producer')) return ollamaText('Content handoff: produced files listed.');
-      if (system.includes('You are the Performance Analyst')) return ollamaText('Final performance framework: metrics and checkpoints attached.');
+      if (system.includes('You are the Researcher')) return ollamaText('Research handoff: findings and source list attached.');
+      if (system.includes('You are the Source Critic')) return ollamaText('Critic handoff: verified claims and caveats attached.');
+      if (system.includes('You are the Synthesizer')) return ollamaText('Final brief handoff: synthesized findings and caveats attached.');
+      if (system.includes('You are the Media Producer')) return ollamaText('Media assets produced for the brief.');
       return ollamaText('unexpected request');
     };
 
-    const id = createColony('Strict business recipe test', 'fake-model', 'marketing_campaign');
+    const id = createColony('Strict linear recipe test', 'fake-model', 'research_brief');
     createdColonies.push(id);
     await runColony(id, () => {}, null);
 
@@ -1011,14 +1009,14 @@ describe('runColony — recipes', () => {
     if (colony.status !== 'done') {
       assert.fail(`error=${colony.log.find(e => e.kind === 'error')?.message || '(none)'} log=${JSON.stringify(colony.log.slice(-8))}`);
     }
-    assert.equal(colony.summary, 'Campaign package complete.');
+    assert.equal(colony.summary, 'Research brief package complete.');
 
     // Seeded roster, not created agents.
     const roles = colony.agents.map(a => a.persona_role);
-    for (const title of ['Audience Researcher', 'Messaging Strategist', 'Channel Planner', 'Content Producer', 'Performance Analyst']) {
+    for (const title of ['Researcher', 'Source Critic', 'Synthesizer', 'Media Producer']) {
       assert.ok(roles.includes(title), `${title} should be seeded`);
     }
-    assert.ok(roles.includes('Marketing Campaign Team Operator'));
+    assert.ok(roles.includes('Research Mission Operator'));
     assert.equal(colony.log.filter(e => e.kind === 'tool_call' && e.tool === 'create_agent').length, 0);
 
     // The full handoff chain is on the ledger (auto-recorded from worker output).
@@ -1029,7 +1027,7 @@ describe('runColony — recipes', () => {
         `missing handoff ${edge.from}→${edge.to}`,
       );
     }
-    const completion = protocol.flowCompletion(id, 'marketing_campaign');
+    const completion = protocol.flowCompletion(id, 'research_brief');
     assert.equal(completion.terminal_reached, true);
   });
 

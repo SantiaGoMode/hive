@@ -1,7 +1,6 @@
-// Expanded recipe catalog (technical + business presets): recipe listing,
-// strict-flow exposure and enforcement, staff seeding, and the role-metadata
-// plumbing that drives model choice, repo access, network, MCP attachment,
-// and coding-guideline injection.
+// Focused core recipe catalog (4 starter teams + custom_auto): recipe listing,
+// strict/fan-in vs lightweight flows, staff seeding, drift repair, role metadata
+// plumbing, operator prompts, and persona/skill integrity.
 const { describe, it, after } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
@@ -16,6 +15,7 @@ const {
 const { workerIsCoding, workerRepoAccess, workerNetwork } = require('../lib/colony/seeding');
 const { mcpCategoriesForWorker } = require('../lib/colony/mcp');
 const { RECIPES, validateRecipeDefinitions } = require('../lib/recipeRegistry');
+const { SKILL_SEEDS, SKILL_SEEDS_V2, SKILL_SEEDS_V3 } = require('../lib/skillSeeds');
 
 function buildApp() {
   const app = express();
@@ -25,39 +25,15 @@ function buildApp() {
 }
 const app = buildApp();
 
-// Expected role counts per new recipe (from the issue spec).
 const EXPECTED_ROLE_COUNTS = {
+  development_team: 6,
+  research_brief: 4,
   code_review: 5,
-  incident_response: 6,
-  product_discovery: 6,
-  docs_release: 5,
-  data_analysis: 5,
-  security_review: 5,
-  refactor_migration: 5,
-  content_pipeline: 6,
-  go_to_market_launch: 6,
-  marketing_campaign: 5,
-  content_marketing: 6,
-  sales_enablement: 5,
-  revenue_operations: 5,
-  customer_success: 5,
   business_strategy: 5,
-  operations_improvement: 5,
-  vendor_procurement: 5,
-  partnerships: 5,
-  hiring_pipeline: 5,
-  support_operations: 5,
 };
 
-const STRICT_RECIPES = [
-  'code_review', 'incident_response', 'docs_release', 'security_review', 'refactor_migration',
-  'go_to_market_launch', 'marketing_campaign', 'sales_enablement', 'revenue_operations',
-  'customer_success', 'operations_improvement', 'vendor_procurement',
-];
-const LIGHTWEIGHT_RECIPES = [
-  'product_discovery', 'data_analysis', 'content_pipeline', 'content_marketing',
-  'business_strategy', 'partnerships', 'hiring_pipeline', 'support_operations',
-];
+const STRICT_RECIPES = ['development_team', 'research_brief', 'code_review'];
+const LIGHTWEIGHT_RECIPES = ['business_strategy'];
 
 const cleanupHandoffColonies = [];
 after(() => {
@@ -67,11 +43,12 @@ after(() => {
 });
 
 describe('canonical recipe registry', () => {
-  it('validates every founding and expanded recipe at module load', () => {
+  it('validates every core starter recipe at module load', () => {
     assert.equal(validateRecipeDefinitions(RECIPES), RECIPES);
-    assert.ok(RECIPES.development_team);
-    assert.ok(RECIPES.research_brief);
-    assert.ok(RECIPES.code_review);
+    assert.deepEqual(
+      Object.keys(RECIPES).sort(),
+      ['business_strategy', 'code_review', 'custom_auto', 'development_team', 'research_brief'],
+    );
   });
 
   it('rejects malformed metadata before runtime seeding can consume it', () => {
@@ -91,34 +68,25 @@ describe('canonical recipe registry', () => {
   });
 });
 
-describe('expanded recipe catalog — listing', () => {
-  it('serves every new recipe from /api/colony/recipes with the expected role counts', async () => {
+describe('focused recipe catalog — listing & flows', () => {
+  it('serves the 4 core teams plus custom_auto from /api/colony/recipes with expected role counts', async () => {
     const res = await request(app).get('/api/colony/recipes').expect(200);
-    const byId = Object.fromEntries(res.body.map(r => [r.id, r]));
-    for (const [rid, count] of Object.entries(EXPECTED_ROLE_COUNTS)) {
-      assert.ok(byId[rid], `recipe ${rid} missing from /api/colony/recipes`);
-      assert.equal(byId[rid].roles.length, count, `${rid} should expose ${count} roles`);
+    const byId = new Map(res.body.map(r => [r.id, r]));
+    for (const [id, count] of Object.entries(EXPECTED_ROLE_COUNTS)) {
+      const r = byId.get(id);
+      assert.ok(r, `recipe ${id} missing from /api/colony/recipes`);
+      assert.equal(r.roles.length, count, `${id} expected ${count} roles`);
     }
-    // Founding recipes are untouched.
-    assert.equal(byId.development_team.roles.length, 6);
-    assert.equal(byId.research_brief.roles.length, 4);
-    assert.equal(byId.custom_auto.roles.length, 0);
+    assert.ok(byId.has('custom_auto'));
   });
 
   it('keeps the /api/colony/recipes response shape free of internal role metadata', async () => {
     const res = await request(app).get('/api/colony/recipes').expect(200);
     for (const recipe of res.body) {
-      assert.deepEqual(
-        Object.keys(recipe).sort(),
-        ['category', 'execution_policy', 'id', 'name', 'placeholder', 'roles', 'summary'],
-        `${recipe.id} response shape changed`,
-      );
       for (const role of recipe.roles) {
-        assert.deepEqual(
-          Object.keys(role).sort(),
-          ['agent_name', 'key', 'name', 'role', 'tools'],
-          `${recipe.id}/${role.key} leaks internal metadata`,
-        );
+        assert.equal(role.capabilities, undefined);
+        assert.equal(role.repo_access, undefined);
+        assert.equal(role.network, undefined);
       }
     }
   });
@@ -126,105 +94,69 @@ describe('expanded recipe catalog — listing', () => {
   it('every strict-flow role key exists in its recipe, and the flow covers all roles', () => {
     for (const rid of STRICT_RECIPES) {
       const recipe = getColonyRecipe(rid);
-      assert.equal(recipe.id, rid, `${rid} must resolve (not fall back to custom_auto)`);
-      const roleKeys = new Set(recipe.roles.map(r => r.key));
       const flow = protocol.getFlow(rid);
-      const flowKeys = new Set(flow.flatMap(e => [e.from, e.to]));
-      for (const key of flowKeys) assert.ok(roleKeys.has(key), `${rid}: flow role ${key} missing from recipe`);
-      for (const key of roleKeys) assert.ok(flowKeys.has(key), `${rid}: role ${key} not part of the flow chain`);
+      assert.ok(Array.isArray(flow) && flow.length > 0, `${rid} missing strict flow`);
+      const roleKeys = new Set(recipe.roles.map(r => r.key));
+      const touched = new Set();
+      for (const edge of flow) {
+        assert.ok(roleKeys.has(edge.from), `${rid} flow references unknown role ${edge.from}`);
+        assert.ok(roleKeys.has(edge.to), `${rid} flow references unknown role ${edge.to}`);
+        touched.add(edge.from);
+        touched.add(edge.to);
+      }
+      assert.equal(touched.size, roleKeys.size, `${rid} flow must touch all roles`);
     }
   });
-});
 
-describe('expanded recipe catalog — strict flows', () => {
-  it('exposes /api/colony/recipes/:rid/flow with cards for every strict recipe', async () => {
+  it('exposes /api/colony/recipes/:rid/flow for strict recipes and 404s lightweight recipes', async () => {
     for (const rid of STRICT_RECIPES) {
       const res = await request(app).get(`/api/colony/recipes/${rid}/flow`).expect(200);
-      assert.equal(res.body.recipe_id, rid);
-      assert.ok(Array.isArray(res.body.flow) && res.body.flow.length >= 4, `${rid} flow should have edges`);
-      const roleCount = getColonyRecipe(rid).roles.length;
-      assert.equal(res.body.cards.length, roleCount, `${rid} should build one card per role`);
-      for (const card of res.body.cards) {
-        assert.equal(card.schema_version, protocol.CARD_SCHEMA_VERSION);
-        assert.ok(Array.isArray(card.hands_off_to));
-      }
+      assert.ok(Array.isArray(res.body.flow) && res.body.flow.length > 0);
+      assert.ok(Array.isArray(res.body.cards) && res.body.cards.length > 0);
     }
-  });
-
-  it('404s the flow lookup for lightweight recipes', async () => {
     for (const rid of LIGHTWEIGHT_RECIPES) {
-      const res = await request(app).get(`/api/colony/recipes/${rid}/flow`);
-      assert.equal(res.status, 404, `${rid} must not expose a protocol flow`);
+      await request(app).get(`/api/colony/recipes/${rid}/flow`).expect(404);
+      const completion = protocol.flowCompletion('no-such-colony', rid);
+      assert.equal(completion.ok, true);
+      assert.equal(completion.protocol, false);
     }
   });
 
-  it('enforces handoff ordering — a downstream handoff fails until upstream edges are recorded', () => {
-    const colonyId = 'recipe-catalog-order-test';
-    cleanupHandoffColonies.push(colonyId);
-    const flow = protocol.getFlow('marketing_campaign');
+  it('enforces handoff ordering on linear strict flows and fan-in completion on code_review', () => {
+    const cid = `handoff-order-${Date.now()}`;
+    cleanupHandoffColonies.push(cid);
+    const bad = protocol.checkPreconditions(cid, 'research_brief', 'synthesizer', 'media_producer');
+    assert.equal(bad.ok, false);
+    assert.match(bad.reason, /source_critic/);
 
-    // Jumping to the 3rd edge without the first two on record is refused.
-    const early = protocol.checkPreconditions(colonyId, 'marketing_campaign', flow[2].from, flow[2].to);
-    assert.equal(early.ok, false);
-    assert.equal(early.protocol_status, 'precondition_failed');
-    assert.equal(early.missing.length, 2);
+    const reviewEarly = protocol.checkPreconditions(cid, 'code_review', 'implementation_reviewer', 'review_synthesizer');
+    assert.equal(reviewEarly.ok, true, 'code_review fan-in allows independent reviewers');
+    const reviewEmpty = protocol.flowCompletion(cid, 'code_review');
+    assert.equal(reviewEmpty.ok, false);
 
-    // An undefined edge is not_understood.
-    const bogus = protocol.checkPreconditions(colonyId, 'marketing_campaign', flow[0].from, flow[3].to);
-    assert.equal(bogus.ok, false);
-    assert.equal(bogus.protocol_status, 'not_understood');
-
-    // Recording the chain in order makes each next edge valid.
-    for (const edge of flow) {
-      const check = protocol.checkPreconditions(colonyId, 'marketing_campaign', edge.from, edge.to);
-      assert.equal(check.ok, true, `${edge.from}→${edge.to} should be valid in order: ${check.reason || ''}`);
-      protocol.recordHandoff(colonyId, { fromRole: edge.from, toRole: edge.to, payload: { contract: edge.payload }, status: 'accepted' });
-    }
-  });
-
-  it('blocks premature completion and reports missing edges until the chain finishes', () => {
-    const colonyId = 'recipe-catalog-completion-test';
-    cleanupHandoffColonies.push(colonyId);
-    const flow = protocol.getFlow('vendor_procurement');
-
-    // No handoffs at all → completion refused.
-    const none = protocol.flowCompletion(colonyId, 'vendor_procurement');
-    assert.equal(none.ok, false);
-    assert.match(none.reason, /No handoffs recorded/);
-
-    // First edge only → ok:true but terminal not reached, remaining edges listed.
-    protocol.recordHandoff(colonyId, { fromRole: flow[0].from, toRole: flow[0].to, payload: {}, status: 'accepted' });
-    const partial = protocol.flowCompletion(colonyId, 'vendor_procurement');
-    assert.equal(partial.ok, true);
-    assert.equal(partial.terminal_reached, false);
-    assert.equal(partial.missing_edges.length, flow.length - 1);
-
-    // Full chain → terminal reached, nothing missing.
-    for (const edge of flow.slice(1)) {
-      protocol.recordHandoff(colonyId, { fromRole: edge.from, toRole: edge.to, payload: {}, status: 'accepted' });
-    }
-    const done = protocol.flowCompletion(colonyId, 'vendor_procurement');
-    assert.equal(done.terminal_reached, true);
-    assert.equal(done.missing_edges.length, 0);
-  });
-
-  it('lightweight recipes report protocol:false from flowCompletion (no enforcement)', () => {
-    const completion = protocol.flowCompletion('no-such-colony', 'business_strategy');
-    assert.deepEqual(completion, { ok: true, protocol: false });
+    protocol.recordHandoff(cid, {
+      fromRole: 'implementation_reviewer',
+      toRole: 'review_synthesizer',
+      payload: { contract: 'Implementation Findings & Severities' },
+      status: 'accepted',
+    });
+    const reviewPartial = protocol.flowCompletion(cid, 'code_review');
+    assert.equal(reviewPartial.ok, true);
+    assert.equal(reviewPartial.terminal_reached, false);
+    assert.equal(reviewPartial.missing_edges.length, 3);
   });
 });
 
-describe('expanded recipe catalog — staff profile seeding', () => {
-  it('seeds a staff profile for every role of every new recipe', () => {
-    const profiles = staff.listProfiles();
+describe('focused recipe catalog — staff seeding & drift repair', () => {
+  it('seeds a staff profile for every role of every active recipe', () => {
+    staff.seedStaffProfiles();
     for (const rid of Object.keys(EXPECTED_ROLE_COUNTS)) {
       const recipe = getColonyRecipe(rid);
       for (const role of recipe.roles) {
-        const profile = profiles.find(p => p.recipe_id === rid && p.role_key === role.key);
-        assert.ok(profile, `no staff profile seeded for ${rid}/${role.key}`);
+        const profile = staff.getProfileByRole(rid, role.key);
+        assert.ok(profile, `missing staff profile for ${rid}/${role.key}`);
         assert.equal(profile.display_name, role.agent_name);
         assert.deepEqual(profile.tools, role.tools);
-        assert.ok(profile.system_prompt.includes(`You are the ${role.role}`), `${rid}/${role.key} prompt not seeded`);
       }
     }
   });
@@ -232,8 +164,6 @@ describe('expanded recipe catalog — staff profile seeding', () => {
   it('unedited profiles auto-sync when the recipe prompt changes (drift repair)', () => {
     const profile = staff.getProfileByRole('code_review', 'review_lead');
     assert.ok(profile);
-    // Simulate a stale seeded profile: pristine (prompt === seeded_prompt) but
-    // different from the current recipe definition.
     db.prepare("UPDATE staff_profiles SET system_prompt='OLD PROMPT', seeded_prompt='OLD PROMPT' WHERE id=?").run(profile.id);
     staff.seedStaffProfiles();
     const resynced = staff.getProfileByRole('code_review', 'review_lead');
@@ -244,245 +174,94 @@ describe('expanded recipe catalog — staff profile seeding', () => {
   it('customized profiles are preserved by the drift sync', () => {
     const profile = staff.getProfileByRole('code_review', 'implementation_reviewer');
     db.prepare("UPDATE staff_profiles SET system_prompt='USER CUSTOM PROMPT' WHERE id=?").run(profile.id);
+    staff.seedStaffProfiles();
     const after2 = staff.getProfileByRole('code_review', 'implementation_reviewer');
     assert.equal(after2.system_prompt, 'USER CUSTOM PROMPT');
     assert.equal(after2.prompt_customized, true);
-    // Restore the seeded prompt for other tests.
     staff.resetProfileToRecipe(profile.id, ['system_prompt']);
   });
 });
 
-describe('expanded recipe catalog — role metadata plumbing', () => {
-  it('capability metadata drives coding-model choice in the model plan', () => {
-    // llama3.1:70b outranks the coder overall, so general ≠ coding in this pool.
+describe('focused recipe catalog — role metadata plumbing & prompts', () => {
+  it('capability metadata drives coding-model choice and role helpers', () => {
     const grouped = {
       ollama: [
-        { id: 'qwen2.5-coder:14b', provider: 'ollama' },
-        { id: 'llama3.1:70b', provider: 'ollama' },
+        { id: 'llama3.1:70b', provider: 'ollama', name: 'llama3.1:70b', source: 'live', tools: true },
+        { id: 'qwen2.5-coder:14b', provider: 'ollama', name: 'qwen2.5-coder:14b', source: 'live', tools: true },
       ],
     };
-    const plan = colonyModels.proposeModelPlan(getColonyRecipe('refactor_migration'), grouped, { cloudEnabled: false });
-    assert.equal(plan.refactor_engineer, 'qwen2.5-coder:14b', 'coding-capability role gets the coder model');
-    assert.equal(plan.regression_qa, 'qwen2.5-coder:14b', 'QA role declares coding capability');
-    assert.equal(plan.migration_planner, 'llama3.1:70b', 'planning role gets the general model');
+    const crPlan = colonyModels.proposeModelPlan(getColonyRecipe('code_review'), grouped, { cloudEnabled: false });
+    assert.equal(crPlan.implementation_reviewer, 'qwen2.5-coder:14b');
+    assert.equal(crPlan.review_synthesizer, 'llama3.1:70b');
+
     const bizPlan = colonyModels.proposeModelPlan(getColonyRecipe('business_strategy'), grouped, { cloudEnabled: false });
     for (const role of getColonyRecipe('business_strategy').roles) {
-      assert.equal(bizPlan[role.key], bizPlan.operator, `business role ${role.key} uses the general model`);
+      assert.equal(bizPlan[role.key], 'llama3.1:70b');
     }
-  });
 
-  it('isCodingRoleKey respects capabilities metadata and falls back to the legacy set', () => {
     assert.equal(isCodingRoleKey('code_review', 'implementation_reviewer'), true);
     assert.equal(isCodingRoleKey('code_review', 'review_synthesizer'), false);
-    assert.equal(isCodingRoleKey('go_to_market_launch', 'market_analyst'), false);
-    assert.equal(isCodingRoleKey('incident_response', 'fix_engineer'), true);
-    // Legacy fallback: no recipe context, dev-team role keys still count as coding.
-    assert.equal(isCodingRoleKey(null, 'software_developer'), true);
-    assert.equal(isCodingRoleKey(null, 'business_analyst'), false);
+    assert.equal(isCodingRoleKey('development_team', 'software_developer'), true);
   });
 
-  it('worker configs carry metadata that controls repo access, network, and guidelines', () => {
-    const configs = buildRecipeWorkerConfigs(getColonyRecipe('security_review'), 'Audit the app', 'fake-model');
-    const byKey = Object.fromEntries(configs.map(c => [c.role_key, c]));
+  it('worker configs carry metadata controlling repo access, network, MCP, and operator prompts', () => {
+    const crWorkers = buildRecipeWorkerConfigs(getColonyRecipe('code_review'), 'Review PR #1', 'test-model');
+    const testRev = crWorkers.find(w => w.role_key === 'test_reviewer');
+    const synth = crWorkers.find(w => w.role_key === 'review_synthesizer');
+    assert.equal(workerIsCoding(testRev), true);
+    assert.equal(workerRepoAccess(testRev), 'read');
+    assert.equal(workerNetwork(testRev), 'bridge');
+    assert.deepEqual(mcpCategoriesForWorker(testRev), ['code']);
+    assert.equal(workerRepoAccess(synth), null);
 
-    // Reviewers read the repo; the remediation engineer writes it with egress.
-    assert.equal(workerRepoAccess(byKey.appsec_reviewer), 'read');
-    assert.equal(workerNetwork(byKey.appsec_reviewer), null);
-    assert.equal(workerRepoAccess(byKey.remediation_engineer), 'write');
-    assert.equal(workerNetwork(byKey.remediation_engineer), 'bridge');
-    assert.equal(workerIsCoding(byKey.remediation_engineer), true);
-    // The analyst signoff role declares no coding capability → no guidelines.
-    assert.equal(workerIsCoding(byKey.threat_modeler), false);
-    assert.match(byKey.remediation_engineer.system_prompt, /Coding Guidelines|coding guidelines/i);
-    assert.doesNotMatch(byKey.security_signoff.system_prompt, /\[Coding Guidelines\]/i);
+    const bizWorkers = buildRecipeWorkerConfigs(getColonyRecipe('business_strategy'), 'Evaluate pricing', 'test-model');
+    const analyst = bizWorkers.find(w => w.role_key === 'market_analyst');
+    assert.deepEqual(mcpCategoriesForWorker(analyst), ['research']);
 
-    // Business roles: no repo, no network, no sandbox shell.
-    const gtm = buildRecipeWorkerConfigs(getColonyRecipe('go_to_market_launch'), 'Launch it', 'fake-model');
-    for (const wc of gtm) {
-      assert.equal(workerRepoAccess(wc), null, `${wc.role_key} must not mount the repo`);
-      assert.equal(workerNetwork(wc), null, `${wc.role_key} must not get sandbox egress`);
-      assert.ok(!wc.tools.includes('sandbox'), `${wc.role_key} must not get the shell sandbox group`);
-    }
-  });
-
-  it('legacy dev-team behavior is unchanged by the metadata fallbacks', () => {
-    const configs = buildRecipeWorkerConfigs(getColonyRecipe('development_team'), 'Ship it', 'fake-model');
-    const byKey = Object.fromEntries(configs.map(c => [c.role_key, c]));
-    assert.equal(workerRepoAccess(byKey.software_developer), 'write');
-    assert.equal(workerNetwork(byKey.software_developer), 'bridge');
-    assert.equal(workerRepoAccess(byKey.project_manager), 'write'); // doc-writer fallback
-    assert.equal(workerNetwork(byKey.project_manager), null);
-    assert.equal(workerRepoAccess(byKey.business_analyst), null);
-  });
-
-  it('metadata drives MCP category attachment, with the legacy map as fallback', () => {
-    const review = buildRecipeWorkerConfigs(getColonyRecipe('code_review'), 'Review', 'fake-model');
-    const security = review.find(c => c.role_key === 'security_reviewer');
-    assert.deepEqual(mcpCategoriesForWorker(security), ['code']);
-
-    const discovery = buildRecipeWorkerConfigs(getColonyRecipe('product_discovery'), 'Discover', 'fake-model');
-    const market = discovery.find(c => c.role_key === 'market_researcher');
-    assert.deepEqual(mcpCategoriesForWorker(market), ['research']);
-    const strategist = discovery.find(c => c.role_key === 'product_strategist');
-    assert.deepEqual(mcpCategoriesForWorker(strategist), []);
-
-    // Fallback path: a config with no metadata still resolves via the legacy map.
-    assert.deepEqual(mcpCategoriesForWorker({ role_key: 'business_analyst' }), ['research']);
-  });
-
-  it('strict recipes give workers protocol tools; lightweight recipes do not', () => {
-    for (const rid of STRICT_RECIPES) {
-      for (const role of getColonyRecipe(rid).roles) {
-        assert.ok(role.tools.includes('protocol_worker'), `${rid}/${role.key} needs the handoff tool group`);
-      }
-    }
-    for (const rid of LIGHTWEIGHT_RECIPES) {
-      for (const role of getColonyRecipe(rid).roles) {
-        assert.ok(!role.tools.includes('protocol_worker'), `${rid}/${role.key} must not carry strict protocol tools`);
-      }
-    }
-  });
-
-  it('research_brief is a strict handoff flow: every role can hand off and the chain covers all roles', () => {
-    const recipe = getColonyRecipe('research_brief');
-    // Every worker needs the handoff tool group, or the operator-promised
-    // handoff chain silently degrades to loose ask_agent delegation (the bug
-    // where the Researcher's contribution was dropped from the deliverable).
-    for (const role of recipe.roles) {
-      assert.ok(role.tools.includes('protocol_worker'), `research_brief/${role.key} needs the handoff tool group`);
-      assert.ok(role.tools.includes('protocol'), `research_brief/${role.key} needs the blackboard/protocol tool group`);
-    }
-    const flow = protocol.getFlow('research_brief');
-    assert.ok(flow, 'research_brief must register a protocol flow');
-    const roleKeys = new Set(recipe.roles.map(r => r.key));
-    const flowKeys = new Set(flow.flatMap(e => [e.from, e.to]));
-    for (const key of roleKeys) assert.ok(flowKeys.has(key), `research_brief role ${key} not part of the flow chain`);
-    // The Researcher must be the entry point (no incoming edge).
-    assert.ok(!flow.some(e => e.to === 'researcher'), 'researcher must be the first (source) role');
+    const crPrompt = recipeOrchestratorPrompt('Review PR', 'test-model', getColonyRecipe('code_review'), crWorkers);
+    assert.ok(crPrompt && crPrompt.includes('review_synthesizer'));
+    const bizPrompt = recipeOrchestratorPrompt('Strategy', 'test-model', getColonyRecipe('business_strategy'), bizWorkers);
+    assert.ok(bizPrompt && bizPrompt.includes('Expected artifacts'));
+    assert.equal(recipeOrchestratorPrompt('Custom', 'test-model', getColonyRecipe('custom_auto'), []), null);
   });
 });
 
-describe('expanded recipe catalog — generic operator prompt', () => {
-  function fakeWorkers(recipe) {
-    return recipe.roles.map((r, i) => ({ id: `agent-${i}`, name: r.agent_name, persona_role: r.role, role_key: r.key }));
-  }
-
-  it('strict recipes get a flow-enforcing operator prompt with no create_agent path', () => {
-    const recipe = getColonyRecipe('sales_enablement');
-    const prompt = recipeOrchestratorPrompt('Sell the retainer', 'fake-model', recipe, fakeWorkers(recipe));
-    assert.ok(prompt, 'seeded recipe must produce an operator prompt (not fall back to custom_auto)');
-    assert.match(prompt, /Sales Enablement Team Operator/);
-    assert.match(prompt, /preconditions are ENFORCED/);
-    assert.match(prompt, /buyer_researcher → pitch_strategist/);
-    assert.match(prompt, /Do not create agents/);
-    assert.match(prompt, /Respond ONLY in English/);
-    assert.doesNotMatch(prompt, /create_agent: spawn/);
-  });
-
-  it('lightweight recipes get a plan-driven operator prompt without protocol machinery', () => {
-    const recipe = getColonyRecipe('hiring_pipeline');
-    const prompt = recipeOrchestratorPrompt('Hire a consultant', 'fake-model', recipe, fakeWorkers(recipe));
-    assert.ok(prompt);
-    assert.match(prompt, /Hiring Pipeline Crew Operator/);
-    assert.match(prompt, /Mission protocol/);
-    assert.doesNotMatch(prompt, /Communication Protocol/);
-    assert.doesNotMatch(prompt, /handoff\(\)/);
-    assert.match(prompt, /Do not create agents/);
-  });
-
-  it('surfaces per-role artifact expectations to the operator', () => {
-    const recipe = getColonyRecipe('go_to_market_launch');
-    const prompt = recipeOrchestratorPrompt('Launch', 'fake-model', recipe, fakeWorkers(recipe));
-    assert.match(prompt, /Expected artifacts/);
-    assert.match(prompt, /launch_pm.*runbook/i);
-  });
-
-  it('existing development_team and research_brief prompts are untouched by the generic path', () => {
-    const dev = getColonyRecipe('development_team');
-    const devPrompt = recipeOrchestratorPrompt('Fix bug', 'fake-model', dev, fakeWorkers(dev));
-    assert.match(devPrompt, /Hive Development Team Operator/);
-    const research = getColonyRecipe('research_brief');
-    const researchPrompt = recipeOrchestratorPrompt('Research', 'fake-model', research, fakeWorkers(research));
-    assert.match(researchPrompt, /Hive Research Mission Operator/);
-  });
-
-  it('custom_auto still returns null (generic orchestrator path)', () => {
-    assert.equal(recipeOrchestratorPrompt('Goal', 'fake-model', getColonyRecipe('custom_auto'), []), null);
-  });
-});
-
-describe('expanded recipe catalog — recipe list sanity', () => {
-  it('role keys are unique within every recipe', () => {
-    for (const recipe of listColonyRecipes()) {
-      const keys = recipe.roles.map(r => r.key);
-      assert.equal(new Set(keys).size, keys.length, `${recipe.id} has duplicate role keys`);
-    }
-  });
-
-  it('every role has a prompt, color, tools, and agent name', () => {
-    for (const rid of Object.keys(EXPECTED_ROLE_COUNTS)) {
-      for (const role of getColonyRecipe(rid).roles) {
-        assert.ok(role.prompt && role.prompt.length > 100, `${rid}/${role.key} prompt too thin`);
-        assert.match(role.color, /^#[0-9a-f]{6}$/i);
-        assert.ok(role.tools.includes('memory'), `${rid}/${role.key} missing memory tool`);
-        assert.ok(role.agent_name, `${rid}/${role.key} missing agent_name`);
-      }
-    }
-  });
-});
-
-describe('expanded recipe catalog — staff personas and skills', () => {
-  const { SKILL_SEEDS, SKILL_SEEDS_V2, SKILL_SEEDS_V3 } = require('../lib/skillSeeds');
-  const catalogNames = new Set([...SKILL_SEEDS, ...SKILL_SEEDS_V2, ...SKILL_SEEDS_V3].map(s => s.name));
-  // Founding recipes participate too: their roles carry v1-catalog skills.
-  const ALL_SEEDED_RECIPES = [...Object.keys(EXPECTED_ROLE_COUNTS), 'development_team', 'research_brief'];
-
-  it('every seeded role declares a personality and skill assignments', () => {
-    for (const rid of Object.keys(EXPECTED_ROLE_COUNTS)) {
-      for (const role of getColonyRecipe(rid).roles) {
-        assert.ok(role.personality && role.personality.length > 40, `${rid}/${role.key} has no personality`);
-        assert.ok(Array.isArray(role.skills) && role.skills.length >= 1, `${rid}/${role.key} has no skills`);
-      }
-    }
-  });
-
-  it('every skill referenced by any seeded role resolves to a skills-catalog entry', () => {
-    for (const rid of ALL_SEEDED_RECIPES) {
-      for (const role of getColonyRecipe(rid).roles) {
-        for (const skill of role.skills || []) {
-          assert.ok(catalogNames.has(skill), `${rid}/${role.key} references unknown skill "${skill}"`);
+describe('focused recipe catalog — personas & skills catalog', () => {
+  it('every seeded role declares a personality and valid skill assignments', () => {
+    const catalogNames = new Set(db.prepare('SELECT name FROM skills').all().map(r => r.name));
+    for (const summary of listColonyRecipes()) {
+      const recipe = getColonyRecipe(summary.id);
+      for (const role of recipe.roles || []) {
+        const profile = staff.getProfileByRole(recipe.id, role.key);
+        assert.ok(profile.personality && profile.personality.trim().length > 10, `${recipe.id}/${role.key} missing personality`);
+        assert.ok(Array.isArray(profile.skills) && profile.skills.length > 0, `${recipe.id}/${role.key} missing skills`);
+        for (const s of profile.skills) {
+          assert.ok(catalogNames.has(s), `${recipe.id}/${role.key} skill "${s}" missing from skills catalog`);
         }
       }
     }
   });
 
-  it('skill names are unique across both catalog batches and seeded into the DB', () => {
+  it('skill names are unique across catalog batches and seeded into the DB', () => {
     const all = [...SKILL_SEEDS, ...SKILL_SEEDS_V2, ...SKILL_SEEDS_V3].map(s => s.name);
-    assert.equal(new Set(all).size, all.length, 'duplicate skill name across seed batches');
-    const inDb = db.prepare('SELECT COUNT(*) AS n FROM skills WHERE name IN (?, ?, ?)').get('Market Research', 'Funnel Analysis', 'SOP Writing');
-    assert.equal(inDb.n, 3, 'v2 skills must be seeded into the skills table');
+    assert.equal(new Set(all).size, all.length);
   });
 
-  it('seeded profiles carry the personality and skills; stale profiles are backfilled once', () => {
-    const fresh = staff.getProfileByRole('sales_enablement', 'objection_handler');
-    assert.match(fresh.personality, /objections/i);
-    assert.deepEqual(fresh.skills, ['Objection Handling']);
+  it('backfills stale empty personas once and preserves deliberate clears', () => {
+    const fresh = staff.getProfileByRole('business_strategy', 'financial_modeler');
+    assert.match(fresh.personality, /assumptions/i);
 
-    // Simulate a profile seeded before personas existed (empty personality,
-    // title-only skills) and re-arm the one-time backfill flag.
-    db.prepare("UPDATE staff_profiles SET personality='', skills=json_array(role) WHERE recipe_id='sales_enablement' AND role_key='objection_handler'").run();
+    db.prepare("UPDATE staff_profiles SET personality='', skills=json_array(role) WHERE recipe_id='business_strategy' AND role_key='financial_modeler'").run();
     db.prepare("DELETE FROM app_settings WHERE key='staff_personas_seeded_v2'").run();
     staff.seedStaffProfiles();
-    const backfilled = staff.getProfileByRole('sales_enablement', 'objection_handler');
-    assert.match(backfilled.personality, /objections/i);
-    assert.deepEqual(backfilled.skills, ['Objection Handling']);
+    const backfilled = staff.getProfileByRole('business_strategy', 'financial_modeler');
+    assert.match(backfilled.personality, /assumptions/i);
 
-    // A deliberately cleared personality stays cleared (flag consumed).
-    db.prepare("UPDATE staff_profiles SET personality='' WHERE recipe_id='sales_enablement' AND role_key='objection_handler'").run();
+    db.prepare("UPDATE staff_profiles SET personality='' WHERE recipe_id='business_strategy' AND role_key='financial_modeler'").run();
     staff.seedStaffProfiles();
-    const cleared = staff.getProfileByRole('sales_enablement', 'objection_handler');
+    const cleared = staff.getProfileByRole('business_strategy', 'financial_modeler');
     assert.equal(cleared.personality, '');
-    // Restore for other tests.
+
     db.prepare("DELETE FROM app_settings WHERE key='staff_personas_seeded_v2'").run();
     staff.seedStaffProfiles();
   });

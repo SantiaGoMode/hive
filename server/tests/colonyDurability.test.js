@@ -24,7 +24,7 @@ describe('durable colony primitives', () => {
     assert.deepEqual(listRunEvents(runId, { since: 1 }).map(e => e.payload.message), ['second']);
   });
 
-  it('owns dependency checks and evidence separately from model text', () => {
+  it('owns dependency checks separately from model text', () => {
     workflow.syncPlan(runId, [
       { id: 'scope', description: 'Scope the work', status: 'pending' },
       { id: 'build', description: 'Build the work', status: 'pending', depends_on: ['scope'] },
@@ -32,7 +32,6 @@ describe('durable colony primitives', () => {
     assert.equal(workflow.transition(runId, 'build', 'in_progress').ok, false);
     assert.equal(workflow.transition(runId, 'scope', 'done').ok, true);
     assert.equal(workflow.transition(runId, 'build', 'in_progress').ok, true);
-    workflow.addEvidence(runId, { nodeId: 'build', kind: 'test', payload: { command: 'npm test', exit_code: 0 }, verified: true });
     assert.equal(workflow.transition(runId, 'build', 'done').ok, true);
     assert.equal(workflow.evaluate(runId).outcome, 'complete');
   });

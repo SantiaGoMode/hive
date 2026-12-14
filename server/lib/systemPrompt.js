@@ -34,6 +34,13 @@ function skillsSection(agent) {
   return block ? `\n\n---\n[Skills]\n${block}\n---` : '';
 }
 
+function personalitySection(agent, userPrompt = '') {
+  const p = String(agent?.personality || '').trim();
+  if (!p) return '';
+  if (userPrompt.includes(p)) return '';
+  return `\n\n---\n[Personality & Voice]\n${p}\n---`;
+}
+
 // Build the identity + memory system-prompt scaffold for `agent`.
 //   agent    — parsed agent object ({ name, id, system_prompt, workspace, ... }).
 //   mode     — 'chat' (WebSocket richer anchor) or 'agent' (leaner colony anchor).
@@ -64,7 +71,7 @@ function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' }
       ? `\n\n---\n[Your memory from previous sessions]\n${memory}\n---`
       : '';
 
-    return identityAnchor + (userPrompt || DEFAULT_USER_PROMPT) + skillsSection(agent) + memoryBlock;
+    return identityAnchor + (userPrompt || DEFAULT_USER_PROMPT) + personalitySection(agent, userPrompt) + skillsSection(agent) + memoryBlock;
   }
 
   // mode === 'agent'
@@ -77,7 +84,7 @@ function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' }
     ? `\n\n---\n[Memory from previous sessions]\n${memory}\n---`
     : '';
 
-  return identityAnchor + (userPrompt || DEFAULT_USER_PROMPT) + skillsSection(agent) + memoryBlock;
+  return identityAnchor + (userPrompt || DEFAULT_USER_PROMPT) + personalitySection(agent, userPrompt) + skillsSection(agent) + memoryBlock;
 }
 
 module.exports = { buildSystemPrompt, DEFAULT_USER_PROMPT };

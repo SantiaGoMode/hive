@@ -47,6 +47,7 @@ async function shutdown(reason = 'signal', exitCode = 0) {
   logger.info('process', 'shutdown_started', { reason });
 
   try { schedulerLifecycle.stopAll(); } catch (error) { logger.warn('process', 'scheduler_stop_failed', { error: error.message }); }
+  try { require('./lib/colonyJobs').stopReaper(); } catch {}
   try { require('./lib/colonyOutbox').stop(); } catch {}
   try { require('./lib/automationJobs').stop(); } catch {}
   try { require('./lib/databaseMaintenance').stop(); } catch {}
@@ -119,8 +120,10 @@ server.listen(PORT, HOST, async () => {
 
   // Colony execution is durable. A restarted process reclaims queued/leased
   // jobs instead of declaring every in-flight mission stopped.
-  const recovered = require('./lib/colonyJobs').recover();
+  const colonyJobs = require('./lib/colonyJobs');
+  const recovered = colonyJobs.recover();
   if (recovered > 0) logger.info('startup', 'recovered_colony_runs', { count: recovered });
+  colonyJobs.start();
   const recoveredWebhookActions = require('./lib/webhookActions').recoverPendingActions();
   if (recoveredWebhookActions > 0) logger.info('startup', 'recovered_webhook_actions', { count: recoveredWebhookActions });
   const automationJobs = require('./lib/automationJobs');

@@ -275,11 +275,6 @@ module.exports = {
       const trimmed = String(summary || '').trim();
       if (!trimmed) return { error: 'summary is required' };
       // Require that at least some plan exists and every step is done before declaring victory.
-      // Exception — the failure exit: when every remaining step is BLOCKED, the
-      // mission is legitimately concluded as failed. Without this the operator
-      // has no legal way to end a failed run and grinds mark_goal_achieved ↔
-      // report_workaround until someone kills it (observed: 17 minutes).
-      let missionFailed = false;
       const workflowResult = workflow.evaluate(colonyContext.colonyId);
       if (workflowResult.outcome === 'incomplete' || workflowResult.outcome === 'blocked') {
         return { error: `Cannot mark goal achieved: ${workflowResult.reason}.`, workflow: workflowResult.nodes };
@@ -305,7 +300,7 @@ module.exports = {
       // a dead mission cannot complete its handoff chain by definition.
       const recipeId = colonyContext.recipeId;
       let deliverable = null;
-      if (protocol.hasProtocol(recipeId) && !missionFailed) {
+      if (protocol.hasProtocol(recipeId)) {
         const completion = protocol.flowCompletion(colonyContext.colonyId, recipeId);
         if (!completion.ok) {
           return {
@@ -333,7 +328,7 @@ module.exports = {
       // synthesizer's report, the researcher's findings — would be lost, leaving
       // only the operator's short summary. Build a deliverable from the captured
       // worker outputs so the full report survives and reaches the UI + Discord.
-      if (!deliverable && !missionFailed) {
+      if (!deliverable) {
         const reports = Array.isArray(colonyContext.workerReports) ? colonyContext.workerReports : [];
         if (reports.length) {
           const linkRe = /https?:\/\/[^\s")\]]+/g;

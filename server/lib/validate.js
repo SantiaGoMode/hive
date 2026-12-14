@@ -36,6 +36,7 @@ const agentFields = {
   name: z.string().trim().min(1).max(200),
   persona_name: z.string().max(200),
   persona_role: z.string().max(200),
+  personality: z.string().max(4000),
   model: z.string().max(200),
   description: z.string().max(4000),
   avatar_color: z.string().max(32),
@@ -43,10 +44,10 @@ const agentFields = {
   max_tokens: z.coerce.number().int().min(1).max(1_000_000),
   context_length: z.coerce.number().int().min(1).max(10_000_000),
   tools: z.array(z.string().max(200)).max(100),
+  skills: z.array(z.string().max(200)).max(100),
   system_prompt: z.string().max(200_000),
   ephemeral: z.union([z.boolean(), z.number().int().min(0).max(1)]),
   reasoning: z.union([z.boolean(), z.number().int().min(0).max(1)]),
-  gateway_budget_usd: z.union([z.coerce.number().min(0), z.literal(''), z.null()]),
 };
 
 const createAgentSchema = z.object({

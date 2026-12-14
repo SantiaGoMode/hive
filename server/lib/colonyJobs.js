@@ -8,10 +8,12 @@ const { notifyRoster } = require('./rosterBus');
 const OWNER = `${os.hostname()}:${process.pid}`;
 const LEASE_SECONDS = 45;
 const HEARTBEAT_MS = 15_000;
+const REAPER_POLL_MS = 15_000;
 const MAX_CONCURRENT = Math.max(1, Number(process.env.HIVE_MAX_CONCURRENT_COLONY_RUNS) || 2);
 const MAX_ATTEMPTS = Math.max(1, Number(process.env.HIVE_MAX_COLONY_RUN_ATTEMPTS) || 3);
 const active = new Map();
 let draining = false;
+let reaperTimer = null;
 
 function ensureJob(runId, teamId = null) {
   db.prepare(`INSERT OR IGNORE INTO colony_run_jobs (run_id, team_id, status) VALUES (?, ?, 'queued')`)
@@ -141,8 +143,21 @@ function recover() {
   return orphaned.length;
 }
 
+function start() {
+  if (reaperTimer) return;
+  reaperTimer = setInterval(drain, REAPER_POLL_MS);
+  reaperTimer.unref?.();
+}
+
+function stopReaper() {
+  if (reaperTimer) {
+    clearInterval(reaperTimer);
+    reaperTimer = null;
+  }
+}
+
 function status(runId) {
   return db.prepare('SELECT * FROM colony_run_jobs WHERE run_id=?').get(runId) || null;
 }
 
-module.exports = { enqueue, ensureJob, drain, stop, recover, status, activeCount: () => active.size, MAX_ATTEMPTS };
+module.exports = { enqueue, ensureJob, drain, stop, start, stopReaper, recover, status, activeCount: () => active.size, MAX_ATTEMPTS };

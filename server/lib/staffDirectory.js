@@ -86,6 +86,7 @@ const ROLE_PERSONALITIES = {
   researcher: 'Endlessly curious, cites sources by habit, and clearly separates "the data says" from "I suspect". Comfortable saying the evidence is thin.',
   source_critic: 'Contrarian but fair. Stress-tests every claim, asks who benefits from a source being true, and never blocks without proposing what proof would change his mind.',
   synthesizer: 'Big-picture connector. Pulls threads from everyone\'s work into one clear narrative, ruthlessly trims filler, and flags where the story still has holes.',
+  media_producer: 'Visual storyteller and finisher. Turns researched briefs into sharp visuals and narration, names deliverables predictably, and never generates decoration for its own sake.',
 };
 let _staffSeeded = false;
 
@@ -117,8 +118,10 @@ function seedStaffProfiles() {
       UPDATE staff_profiles SET tools=?, seeded_tools=?, updated_at=unixepoch()
       WHERE recipe_id=? AND role_key=? AND tools = seeded_tools AND tools != ?
     `);
+    const activeRecipeIds = new Set();
     for (const summary of listColonyRecipes()) {
       const recipe = getColonyRecipe(summary.id);
+      activeRecipeIds.add(recipe.id);
       if (!Array.isArray(recipe.roles)) continue;
       for (const role of recipe.roles) {
         const prompt = role.prompt || '';
@@ -149,6 +152,18 @@ function seedStaffProfiles() {
         } catch (e) { logSwallowed('staffDirectory:syncSeededProfile', e, { role: role.key }); }
       }
     }
+
+    // Prune unedited seeded profiles from retired catalog recipes while
+    // preserving custom/discord profiles and any profile the user customized.
+    try {
+      const rows = db.prepare("SELECT id, recipe_id, system_prompt, seeded_prompt FROM staff_profiles WHERE recipe_id NOT IN ('custom', 'discord')").all();
+      const del = db.prepare('DELETE FROM staff_profiles WHERE id=?');
+      for (const r of rows) {
+        if (!activeRecipeIds.has(r.recipe_id) && r.seeded_prompt && r.system_prompt === r.seeded_prompt) {
+          del.run(r.id);
+        }
+      }
+    } catch (e) { logSwallowed('staffDirectory:pruneRetiredProfiles', e); }
 
     // One-time backfill (v2): profiles seeded before roles carried a persona
     // (the expanded catalog initially seeded with empty personality and
@@ -466,10 +481,12 @@ function agentConfigFromProfile(profile, overrides = {}, existing = null) {
     name: profile.display_name || 'Staff Agent',
     persona_name: profile.display_name || '',
     persona_role: profile.role || '',
+    personality: profile.personality || '',
     model,
     description: `Staff profile: ${profile.display_name || profile.role || 'Staff'} (${profile.recipe_id}/${profile.role_key})`,
     avatar_color: profile.avatar_color || '#3b82f6',
     tools,
+    skills: uniqueStrings(profile.skills),
     system_prompt: staffPromptForAgent(profile, effective),
     ephemeral: false,
     ...runtimeAgentOverrides(overrides),

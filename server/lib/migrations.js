@@ -653,6 +653,22 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 29,
+    name: 'first-class agent personality for unified Workday-for-Agents identity',
+    up(db) {
+      addColumn(db, 'agents', 'personality', "TEXT DEFAULT ''");
+      db.exec(`
+        UPDATE agents
+        SET personality = COALESCE((
+          SELECT p.personality FROM staff_profiles p
+          WHERE p.assigned_agent_id = agents.id AND COALESCE(p.personality, '') <> ''
+          LIMIT 1
+        ), '')
+        WHERE COALESCE(personality, '') = '';
+      `);
+    },
+  },
 ];
 
 const LATEST_VERSION = MIGRATIONS.reduce((max, m) => Math.max(max, m.version), 0);
