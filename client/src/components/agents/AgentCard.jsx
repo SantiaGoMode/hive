@@ -8,8 +8,8 @@ import { useActivityStore } from '../../stores/activityStore';
 import { modelBadge } from '../../lib/modelLabels';
 
 const EXPORT_FIELDS = [
-  'name', 'persona_role', 'model',
-  'avatar_color', 'temperature', 'max_tokens', 'context_length', 'system_prompt', 'tools',
+  'name', 'persona_role', 'personality', 'model',
+  'avatar_color', 'temperature', 'max_tokens', 'context_length', 'system_prompt', 'tools', 'skills',
 ];
 
 export function AgentCard({ agent, onEdit, onDelete }) {
@@ -51,6 +51,31 @@ export function AgentCard({ agent, onEdit, onDelete }) {
       {agent.persona_role && model && (
         <div className="-mt-1">
           <Badge color={model.color} className="max-w-full truncate" title={model.title}>{model.text}</Badge>
+        </div>
+      )}
+
+      {(agent.personality || agent.description) && (
+        <p className="text-xs text-gray-400 line-clamp-2 leading-relaxed" title={agent.personality || agent.description}>
+          {agent.personality || agent.description}
+        </p>
+      )}
+
+      {Array.isArray(agent.skills) && agent.skills.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {agent.skills.slice(0, 3).map(skill => (
+            <span
+              key={skill}
+              className="px-1.5 py-0.5 text-[11px] rounded bg-teal-600/15 border border-teal-500/30 text-teal-300 truncate max-w-[140px]"
+              title={skill}
+            >
+              {skill}
+            </span>
+          ))}
+          {agent.skills.length > 3 && (
+            <span className="px-1.5 py-0.5 text-[11px] rounded bg-gray-800 border border-gray-700 text-gray-400">
+              +{agent.skills.length - 3}
+            </span>
+          )}
         </div>
       )}
 

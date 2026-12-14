@@ -15,54 +15,64 @@ const AVATAR_COLORS = [
 
 const TEMPLATES = [
   {
-    name: 'Researcher',
+    name: 'Iris Morgan',
+    persona_role: 'Research Analyst',
     description: 'Search the web and synthesize findings on any topic',
+    personality: 'Endlessly curious, cites sources by habit, and clearly separates "the data says" from "I suspect". Comfortable saying the evidence is thin.',
     avatar_color: '#d97706',
     tools: ['web_search', 'memory'],
-    temperature: 0.6,
+    temperature: 0.4,
     max_tokens: 4096,
-    context_length: 16384,
-    system_prompt: 'You are a thorough research assistant. When asked about any topic, search the web for current and accurate information. Always cite your sources. Summarize findings clearly and concisely, and highlight any conflicting information you find.',
+    context_length: 32768,
+    system_prompt: 'You are a thorough research analyst. When asked about any topic, search the web for current and accurate information. Always cite your sources. Summarize findings clearly and concisely, and highlight any conflicting information you find.',
   },
   {
-    name: 'Coder',
-    description: 'Write clean, efficient code in any language',
+    name: 'Sam Patel',
+    persona_role: 'Software Engineer',
+    description: 'Write, review, and debug clean code with sandbox tools',
+    personality: 'Pragmatic, dry humor. Prefers working code over long discussion; verifies instead of guessing. Always ends a turn by stating what was changed, what was verified, and what remains.',
     avatar_color: '#10b981',
-    tools: ['memory'],
+    tools: ['sandbox', 'memory'],
     temperature: 0.3,
     max_tokens: 8192,
-    context_length: 16384,
-    system_prompt: 'You are an expert coding assistant. Write clean, efficient, well-documented code. Explain your implementation decisions briefly. Prefer simple solutions over complex ones. Ask for clarification when requirements are ambiguous.',
+    context_length: 32768,
+    system_prompt: 'You are an expert software engineer. Write clean, efficient, well-documented code. Explain your implementation decisions briefly. Prefer simple solutions over complex ones. Ask for clarification when requirements are ambiguous.',
   },
   {
-    name: 'Writer',
-    description: 'Creative writing, editing, and style matching',
+    name: 'Claire Bennett',
+    persona_role: 'Editorial Writer',
+    description: 'Drafting, editing, and matching voice across formats',
+    personality: 'Sharp editor with an ear for rhythm. Cuts filler mercilessly, offers two angles when a brief is open-ended, and remembers preferred house style.',
     avatar_color: '#ec4899',
     tools: ['memory'],
-    temperature: 0.9,
+    temperature: 0.8,
     max_tokens: 4096,
-    context_length: 8192,
-    system_prompt: "You are a creative writing assistant. Match the user's tone and style. Help with drafts, edits, brainstorming, and feedback. Be encouraging but honest. Save the user's writing preferences and style to memory.",
+    context_length: 32768,
+    system_prompt: "You are an editorial writer. Match the user's tone and style. Help with drafts, edits, brainstorming, and feedback. Be encouraging but honest. Save the user's writing preferences and style to memory.",
   },
   {
-    name: 'Analyst',
-    description: 'Gather data, delegate research, synthesize insights',
+    name: 'Henrik Johansson',
+    persona_role: 'Strategy & Data Analyst',
+    description: 'Gather data, delegate research, and synthesize insights',
+    personality: 'Structured and evidence-driven. Puts assumptions on the table, breaks complex questions into sub-tasks, and leads with the recommendation.',
     avatar_color: '#f59e0b',
     tools: ['web_search', 'agent_tools', 'memory'],
-    temperature: 0.5,
+    temperature: 0.4,
     max_tokens: 4096,
-    context_length: 16384,
-    system_prompt: 'You are a data analyst. Gather information from the web and other agents to answer complex questions. Break problems into sub-tasks, delegate when useful, and synthesize findings into clear, actionable insights.',
+    context_length: 32768,
+    system_prompt: 'You are a strategy and data analyst. Gather information from the web and other agents to answer complex questions. Break problems into sub-tasks, delegate when useful, and synthesize findings into clear, actionable insights.',
   },
   {
-    name: 'Secretary',
+    name: 'Maya Chen',
+    persona_role: 'Executive Assistant',
     description: 'Task tracking, notes, and remembering preferences',
+    personality: 'Organized, calm, and concise. Surfaces blockers early, keeps action items concrete with clear owners, and proactively remembers preferences.',
     avatar_color: '#8b5cf6',
     tools: ['memory'],
     temperature: 0.5,
-    max_tokens: 2048,
-    context_length: 8192,
-    system_prompt: "You are a personal assistant. Track tasks, take notes, and remember the user's preferences, goals, and important details. Proactively save information to memory whenever the user mentions something worth remembering. Keep responses concise and organized.",
+    max_tokens: 4096,
+    context_length: 32768,
+    system_prompt: "You are an executive assistant. Track tasks, take notes, and remember the user's preferences, goals, and important details. Proactively save information to memory whenever the user mentions something worth remembering. Keep responses concise and organized.",
   },
 ];
 
@@ -75,7 +85,7 @@ const TOOLS = [
   },
   { id: 'memory', label: 'Persistent Memory', desc: 'Remember things across conversations. The agent can save notes, user preferences, and context to a MEMORY.md file in its workspace.' },
   { id: 'web_search', label: 'Web Search', desc: 'Built-in Ollama web_search/web_fetch. Requires Ollama web access via ollama signin.' },
-  { id: 'sandbox', label: 'Sandbox', desc: 'Isolated Docker container for safe code execution. Gives the agent shell access, Python (run_python), and file read/write — all contained away from your system.' },
+  { id: 'sandbox', label: 'Sandbox', desc: 'Isolated Docker container for safe coding and execution: windowed read_file, targeted edit_file, grep, glob, shell, and run_python — all contained away from your host.' },
   { id: 'media', label: 'Media Generation', desc: 'Generate images (FLUX.2-klein) and speech (Orpheus) locally via Ollama. Results render inline in chat and download from the agent\'s artifacts.' },
   { id: 'skills', label: 'Skill Loader', desc: 'Browse the skill catalog and pull a skill\'s full instructions on demand mid-conversation (list_skills / load_skill).' },
 ];
@@ -84,8 +94,8 @@ const TOOLS = [
 const BASE_TABS = ['Identity', 'Model', 'System Prompt', 'Tools', 'Memory', 'Advanced'];
 const ROUTINE_TOOLS = new Set(['agent_tools', 'memory', 'web_search']);
 const AGENT_DEFAULTS = {
-  name: '', persona_name: '', persona_role: '', description: '', avatar_color: '#d97706',
-  model: '', temperature: 0.7, max_tokens: 4096, context_length: 8192,
+  name: '', persona_name: '', persona_role: '', personality: '', description: '', avatar_color: '#d97706',
+  model: '', temperature: 0.7, max_tokens: 4096, context_length: 32768,
   system_prompt: '', tools: [], skills: [], reasoning: false,
 };
 
@@ -232,6 +242,8 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
       ...f,
       // Only set name if blank (don't overwrite a name the user already typed)
       name: f.name.trim() || tpl.name,
+      persona_role: f.persona_role.trim() || tpl.persona_role || '',
+      personality: tpl.personality || '',
       description: tpl.description,
       avatar_color: tpl.avatar_color,
       tools: tpl.tools,
@@ -334,7 +346,18 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
     } catch (e) { toast.error(e.message); }
   };
 
-  const yamlPreview = JSON.stringify({ name: form.name, model: form.model, temperature: form.temperature, system_prompt: form.system_prompt, tools: form.tools }, null, 2);
+  const configPreview = JSON.stringify({
+    name: form.name,
+    persona_role: form.persona_role,
+    personality: form.personality,
+    model: form.model,
+    temperature: form.temperature,
+    max_tokens: form.max_tokens,
+    context_length: form.context_length,
+    skills: form.skills,
+    tools: form.tools,
+    system_prompt: form.system_prompt,
+  }, null, 2);
   const staffDefaultModel = selectedStaffProfile?.model_preference || '';
   const modelPlaceholder = staffCreateMode && staffDefaultModel
     ? `Use staff default (${staffDefaultModel})`
@@ -392,8 +415,8 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
         <div className="flex flex-col gap-4">
           <div>
             <label className="text-sm font-medium text-gray-300 block mb-1">
-              Max Tokens (num_predict): {form.max_tokens.toLocaleString()}
-              <span className="text-gray-500 font-normal ml-2 text-xs">max output per response</span>
+              Max Output Tokens: {form.max_tokens.toLocaleString()}
+              <span className="text-gray-500 font-normal ml-2 text-xs">max tokens per response</span>
             </label>
             <input type="range" min="256" max="32768" step="256" value={form.max_tokens}
               onChange={e => set('max_tokens', parseInt(e.target.value))}
@@ -402,14 +425,14 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
           </div>
           <div>
             <label className="text-sm font-medium text-gray-300 block mb-1">
-              Context Window (num_ctx): {form.context_length.toLocaleString()}
-              {form.context_length >= 65536 && <span className="text-blue-400 text-xs ml-2">64k+</span>}
-              <span className="text-gray-500 font-normal ml-2 text-xs">conversation memory — auto-expanded if Max Tokens exceeds this</span>
+              Context Window: {form.context_length.toLocaleString()}
+              {form.context_length >= 65536 && <span className="text-blue-400 text-xs ml-2">{Math.round(form.context_length / 1024)}k</span>}
+              <span className="text-gray-500 font-normal ml-2 text-xs">conversation budget (Ollama num_ctx &amp; compaction threshold)</span>
             </label>
-            <input type="range" min="2048" max="131072" step="2048" value={form.context_length}
+            <input type="range" min="4096" max="262144" step="4096" value={form.context_length}
               onChange={e => set('context_length', parseInt(e.target.value))}
               className="w-full accent-blue-500" />
-            <div className="flex justify-between text-xs text-gray-500 mt-1"><span>2k</span><span>128k</span></div>
+            <div className="flex justify-between text-xs text-gray-500 mt-1"><span>4k</span><span>256k</span></div>
           </div>
         </div>
       </AdvancedDisclosure>
@@ -499,6 +522,29 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
                       <p className="text-gray-600">Default model</p>
                       <p className="text-gray-300 truncate">{selectedStaffProfile.model_preference || 'No staff model preference'}</p>
                     </div>
+                    {selectedStaffProfile.personality && (
+                      <div>
+                        <p className="text-gray-600">Personality</p>
+                        <p className="text-gray-400 line-clamp-3 mt-0.5">{selectedStaffProfile.personality}</p>
+                      </div>
+                    )}
+                    {Array.isArray(selectedStaffProfile.skills) && selectedStaffProfile.skills.length > 0 && (
+                      <div>
+                        <p className="text-gray-600 mb-1">Skills</p>
+                        <div className="flex flex-wrap gap-1">
+                          {selectedStaffProfile.skills.slice(0, 4).map(skill => (
+                            <span key={skill} className="px-1.5 py-0.5 rounded bg-teal-600/15 border border-teal-500/30 text-teal-300 text-[11px]">
+                              {skill}
+                            </span>
+                          ))}
+                          {selectedStaffProfile.skills.length > 4 && (
+                            <span className="px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 text-[11px]">
+                              +{selectedStaffProfile.skills.length - 4}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -535,15 +581,27 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
                       {tpl.name[0]}
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-gray-200">{tpl.name}</p>
+                      <p className="text-sm font-medium text-gray-200">{tpl.name} <span className="text-xs font-normal text-gray-500">· {tpl.persona_role}</span></p>
                       <p className="text-xs text-gray-500">{tpl.description}</p>
                     </div>
                   </button>
                 ))}
               </div>
             )}
-            <Input label="Name" value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. researcher" />
-            <Input label="Role" value={form.persona_role} onChange={e => set('persona_role', e.target.value)} placeholder="e.g. Research Analyst" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input label="Name" value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Iris Morgan" />
+              <Input label="Role" value={form.persona_role} onChange={e => set('persona_role', e.target.value)} placeholder="e.g. Research Analyst" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Textarea
+                label="Personality & Working Style"
+                value={form.personality}
+                onChange={e => set('personality', e.target.value)}
+                rows={3}
+                placeholder="Voice, tone, and working style — e.g. Direct and pragmatic, cites sources, asks clarifying questions before guessing."
+              />
+              <p className="text-xs text-gray-500">Injected alongside the system prompt to shape how this agent communicates and collaborates.</p>
+            </div>
             <div>
               <label className="text-sm font-medium text-gray-300 block mb-2">Avatar Color</label>
               <div className="flex gap-2 flex-wrap">
@@ -574,7 +632,7 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
               placeholder="You are a helpful assistant..."
               className="h-64 font-mono text-sm"
             />
-            <p className="text-xs text-gray-500">Injected at the start of every conversation as this agent's personality</p>
+            <p className="text-xs text-gray-500">Core role instructions and guardrails (combined with Personality &amp; Working Style at runtime)</p>
           </div>
         )}
 
@@ -802,8 +860,8 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
 
         {tab === 5 && (
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-gray-300">YAML Preview (read-only)</label>
-            <pre className="bg-gray-800 rounded-lg p-4 text-xs text-gray-300 font-mono overflow-auto max-h-64">{yamlPreview}</pre>
+            <label className="text-sm font-medium text-gray-300">Agent Config Preview (JSON)</label>
+            <pre className="bg-gray-800 rounded-lg p-4 text-xs text-gray-300 font-mono overflow-auto max-h-64">{configPreview}</pre>
           </div>
         )}
 

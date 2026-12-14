@@ -119,8 +119,18 @@ export function ChatPage() {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-gray-100 truncate">{agent.name}</span>
+            {agent.persona_role && (
+              <span className="text-xs font-medium truncate hidden sm:inline" style={{ color: agent.avatar_color }}>
+                {agent.persona_role}
+              </span>
+            )}
             {model && <Badge color={model.color} className="text-xs max-w-xs truncate" title={model.title}>{model.text}</Badge>}
           </div>
+          {agent.personality && (
+            <p className="text-xs text-gray-500 truncate mt-0.5" title={agent.personality}>
+              {agent.personality}
+            </p>
+          )}
         </div>
         <Button size="sm" variant="ghost" onClick={startNewChat} title="New chat (⌘N)">
           <Plus size={14} /> New Chat

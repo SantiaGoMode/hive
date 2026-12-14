@@ -4,8 +4,9 @@ import {
 } from '../../lib/modelLabels';
 
 // Single source for the model picker (issue #24). Renders one provider-grouped
-// <select> (gateway aliases promoted first) so AgentEditor, StaffPage, and any
-// future picker share identical grouping, ordering, and labels via modelLabels.
+// <select> (local Ollama first, then frontier cloud providers) so AgentEditor,
+// StaffPage, and any future picker share identical grouping, ordering, and labels
+// via modelLabels.
 //
 // Props:
 //   value        full model id (e.g. "anthropic/claude-sonnet-4-6" or "llama3.1:8b")

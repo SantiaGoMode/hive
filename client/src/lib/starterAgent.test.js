@@ -15,7 +15,7 @@ describe('starterAgentName', () => {
 
   it('derives a name from prefixed cloud ids', () => {
     expect(starterAgentName('anthropic/claude-sonnet-4-6')).toBe('Claude Sonnet 4 6 Assistant');
-    expect(starterAgentName('gateway/hive-smart')).toBe('Hive Smart Assistant');
+    expect(starterAgentName('openai/gpt-5')).toBe('Gpt 5 Assistant');
   });
 
   it('falls back when model id is empty', () => {
@@ -41,7 +41,7 @@ describe('pickStarterModel', () => {
   it('prefers installed Ollama models', () => {
     const grouped = {
       ollama: [{ id: 'llama3.2:3b', source: 'live' }],
-      gateway: [{ id: 'gateway/hive-smart', source: 'gateway' }],
+      openai: [{ id: 'openai/gpt-5', source: 'live' }],
       anthropic: [{ id: 'anthropic/claude-sonnet-4-6', source: 'live' }],
     };
     expect(pickStarterModel(grouped)).toBe('llama3.2:3b');

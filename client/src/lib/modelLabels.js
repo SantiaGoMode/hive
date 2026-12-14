@@ -52,9 +52,9 @@ export function modelGroupHeading(provider) {
 }
 
 // Normalize a grouped model map ({ provider: [entries] }) into ordered, non-empty
-// [provider, entries] pairs — MODEL_PROVIDER_ORDER first (gateway promoted), then
-// any other providers in their existing order. The single source of truth for how
-// every model picker groups and orders its options.
+// [provider, entries] pairs — MODEL_PROVIDER_ORDER first (Ollama, Anthropic,
+// OpenAI, Gemini), then any other providers in their existing order. The single
+// source of truth for how every model picker groups and orders its options.
 export function orderedModelGroups(groupedModels) {
   if (!groupedModels || Array.isArray(groupedModels)) return [];
   const seen = new Set();

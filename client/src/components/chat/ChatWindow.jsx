@@ -565,14 +565,36 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
       {/* Message list */}
       <div className="flex-1 overflow-y-auto px-4 py-6 flex flex-col gap-4">
         {messages.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
+          <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-4">
             <AgentAvatar name={agent.name} color={agent.avatar_color} size={56} />
-            <div>
+            <div className="max-w-md">
               <p className="text-lg font-semibold text-gray-200">{agent.name}</p>
-              <p className="text-sm text-gray-500 mt-1">{agent.description || 'Ready to chat'}</p>
+              {agent.persona_role && (
+                <p className="text-xs font-medium mt-0.5" style={{ color: agent.avatar_color }}>{agent.persona_role}</p>
+              )}
+              <p className="text-sm text-gray-400 mt-1.5 leading-relaxed">
+                {agent.personality || agent.description || 'Ready to chat'}
+              </p>
+              {Array.isArray(agent.skills) && agent.skills.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5 mt-3">
+                  {agent.skills.slice(0, 5).map(skill => (
+                    <span
+                      key={skill}
+                      className="px-2 py-0.5 text-xs rounded-full bg-teal-600/15 border border-teal-500/30 text-teal-300"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                  {agent.skills.length > 5 && (
+                    <span className="px-2 py-0.5 text-xs rounded-full bg-gray-800 border border-gray-700 text-gray-400">
+                      +{agent.skills.length - 5}
+                    </span>
+                  )}
+                </div>
+              )}
               {agent.tools?.length > 0 && (
-                <p className="text-xs text-blue-400 mt-2 flex items-center justify-center gap-1">
-                  <Wrench size={11} /> Agent management &amp; collaboration tools enabled
+                <p className="text-xs text-blue-400 mt-2.5 flex items-center justify-center gap-1">
+                  <Wrench size={11} /> {agent.tools.length} tool group{agent.tools.length === 1 ? '' : 's'} enabled
                 </p>
               )}
             </div>

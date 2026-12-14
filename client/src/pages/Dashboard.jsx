@@ -465,10 +465,15 @@ export function Dashboard() {
     navigate(`/chat/${agentId}`, { state: { sessionId } });
   }, [navigate]);
 
+  const q = search.trim().toLowerCase();
   const filtered = agents.filter(a =>
-    a.name.toLowerCase().includes(search.toLowerCase()) ||
-    a.description?.toLowerCase().includes(search.toLowerCase()) ||
-    a.model?.toLowerCase().includes(search.toLowerCase())
+    !q ||
+    a.name.toLowerCase().includes(q) ||
+    a.persona_role?.toLowerCase().includes(q) ||
+    a.personality?.toLowerCase().includes(q) ||
+    a.description?.toLowerCase().includes(q) ||
+    a.model?.toLowerCase().includes(q) ||
+    (Array.isArray(a.skills) && a.skills.some(s => String(s).toLowerCase().includes(q)))
   );
 
   const showOnboarding = !onboardingDismissed && models !== null && !hasAnyModelOption(models) && agents.length === 0 && !loading;
