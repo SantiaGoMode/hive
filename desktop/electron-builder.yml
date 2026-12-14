@@ -20,8 +20,6 @@ extraResources:
     to: package.json
   - from: staging/client/dist
     to: client/dist
-  - from: staging/gateway
-    to: gateway
 asar: true
 npmRebuild: false # staging is already Electron-ABI; don't touch desktop deps
 afterSign: ./scripts/verify-macos-signature.js

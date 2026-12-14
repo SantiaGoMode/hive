@@ -40,10 +40,6 @@ describe('parseModel', () => {
   it('treats unknown prefixes as ollama (e.g. hf-style names)', () => {
     assert.deepEqual(parseModel('library/foo:tag'), { provider: 'ollama', modelId: 'library/foo:tag' });
   });
-  it('routes gateway capability aliases to the gateway provider', () => {
-    assert.deepEqual(parseModel('gateway/hive-smart'), { provider: 'gateway', modelId: 'hive-smart' });
-    assert.deepEqual(parseModel('gateway/hive-coding'), { provider: 'gateway', modelId: 'hive-coding' });
-  });
 });
 
 describe('normalizeArgs', () => {
@@ -125,11 +121,46 @@ describe('toModelMessages', () => {
       { type: 'image', image: 'data:image/png;base64,AAAA' },
     ]);
   });
+  it('preserves assistant reasoning blocks and thought signatures across tool turns', () => {
+    const out = toModelMessages([
+      {
+        role: 'assistant',
+        content: 'Checking file',
+        thinking: 'Need to inspect package.json first.',
+        reasoning_metadata: { anthropic: { signature: 'sig_abc' } },
+        tool_calls: [{
+          id: 'c1',
+          function: { name: 'read_file', arguments: { path: 'package.json' } },
+          providerOptions: { google: { thoughtSignature: 'ts_123' } },
+        }],
+      },
+    ]);
+    assert.equal(out[0].role, 'assistant');
+    assert.deepEqual(out[0].content, [
+      { type: 'reasoning', text: 'Need to inspect package.json first.', providerOptions: { anthropic: { signature: 'sig_abc' } } },
+      { type: 'text', text: 'Checking file' },
+      { type: 'tool-call', toolCallId: 'c1', toolName: 'read_file', input: { path: 'package.json' }, providerOptions: { google: { thoughtSignature: 'ts_123' } } },
+    ]);
+  });
 });
 
 describe('mapUsage', () => {
-  it('maps SDK usage to hive stats', () => {
-    assert.deepEqual(mapUsage({ inputTokens: 10, outputTokens: 20 }), { input_tokens: 10, output_tokens: 20, tps: null });
+  it('maps SDK usage including cache and reasoning tokens to hive stats', () => {
+    assert.deepEqual(mapUsage({
+      inputTokens: 100,
+      outputTokens: 50,
+      totalTokens: 150,
+      inputTokenDetails: { cacheReadTokens: 80, cacheWriteTokens: 20 },
+      outputTokenDetails: { reasoningTokens: 30 },
+    }), {
+      input_tokens: 100,
+      output_tokens: 50,
+      cached_input_tokens: 80,
+      cache_write_tokens: 20,
+      reasoning_tokens: 30,
+      total_tokens: 150,
+      tps: null,
+    });
     assert.equal(mapUsage(null), null);
   });
 });

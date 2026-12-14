@@ -5,8 +5,6 @@
 // computeFindings is pure (inputs → findings) so the detection rules are
 // unit-testable without Discord or live telemetry.
 const db = require('../../db');
-const { getGatewaySpendSummary } = require('../gatewaySpend');
-const gatewayHealth = require('../gatewayHealth');
 const { getRecentLogs } = require('../logger');
 const { getOllamaUrl } = require('../ollamaUrl');
 const { listAgents } = require('../agentParser');
@@ -23,33 +21,8 @@ const RECENT_RUN_WINDOW_S = 6 * 60 * 60; // errored runs within 6h stay actionab
 const SEVERITY_ICONS = { alert: '🔴', warning: '🟡', suggestion: '💡' };
 
 // ── Detection rules (pure) ────────────────────────────────────────────────────
-function computeFindings({ spend, gateway, logs = [], erroredRuns = [], blockers = [], unroutedCount = 0, ollama = null } = {}) {
+function computeFindings({ logs = [], erroredRuns = [], blockers = [], unroutedCount = 0, ollama = null } = {}) {
   const findings = [];
-
-  // Budget burn: agents at ≥80% of their cap warn, ≥100% alert.
-  for (const agent of spend?.agents || []) {
-    if (!(agent.budget_usd > 0)) continue;
-    const ratio = agent.spend_usd / agent.budget_usd;
-    if (ratio < 0.8) continue;
-    findings.push({
-      fingerprint: `spend:${agent.agent_id}`,
-      severity: ratio >= 1 ? 'alert' : 'warning',
-      title: `${agent.agent_name || agent.agent_id} at ${Math.round(ratio * 100)}% of budget`,
-      body: `Gateway spend for **${agent.agent_name || agent.agent_id}** is $${agent.spend_usd.toFixed(4)} of a $${agent.budget_usd.toFixed(2)} cap${ratio >= 1 ? ' — the gateway is now rejecting its requests' : ''}.`,
-      evidence: { agent_id: agent.agent_id, spend_usd: agent.spend_usd, budget_usd: agent.budget_usd, ratio: Number(ratio.toFixed(3)) },
-    });
-  }
-
-  // Gateway configured but unreachable.
-  if (gateway?.enabled && gateway.reachable === false) {
-    findings.push({
-      fingerprint: 'gateway:unreachable',
-      severity: 'alert',
-      title: 'LLM gateway unreachable',
-      body: `The configured LiteLLM gateway is not responding. ${gateway.message || ''}`.trim(),
-      evidence: { message: gateway.message || null, checked_at: gateway.checked_at || null },
-    });
-  }
 
   // Ollama unreachable while local models are in use.
   if (ollama && ollama.inUse && !ollama.reachable) {
@@ -125,16 +98,13 @@ function computeFindings({ spend, gateway, logs = [], erroredRuns = [], blockers
 // is why a healthy install shows an empty health forum. Metrics are the other
 // half: one PERSISTENT thread per KPI whose starter card is edited in place as
 // the value changes — the "how are things going" view. Pure so it's testable.
-function computeMetrics({ spend, gateway, ollama, teamsCount = 0, runningCount = 0, agentsCount = 0, runStats = {}, recentRuns = [] } = {}) {
+function computeMetrics({ ollama, teamsCount = 0, runningCount = 0, agentsCount = 0, runStats = {}, recentRuns = [] } = {}) {
   const metrics = [];
   const total = runStats.total || 0;
   const done = runStats.done || 0;
   const errored = runStats.error || 0;
   const successRate = total > 0 ? Math.round((done / total) * 100) : null;
 
-  const gatewayLine = gateway?.enabled
-    ? (gateway.reachable === false ? '🔴 unreachable' : '🟢 reachable')
-    : 'not configured';
   const ollamaLine = ollama?.inUse ? (ollama.reachable ? '🟢 reachable' : '🔴 unreachable') : 'not in use';
 
   metrics.push({
@@ -144,7 +114,7 @@ function computeMetrics({ spend, gateway, ollama, teamsCount = 0, runningCount =
       '**System overview**',
       `Colonies: **${teamsCount}** · Missions running: **${runningCount}**`,
       `Agents: **${agentsCount}**`,
-      `LLM gateway: ${gatewayLine} · Ollama: ${ollamaLine}`,
+      `Ollama: ${ollamaLine}`,
     ].join('\n'),
   });
 
@@ -158,21 +128,6 @@ function computeMetrics({ spend, gateway, ollama, teamsCount = 0, runningCount =
       successRate != null ? `Success rate: **${successRate}%**` : 'Success rate: —',
     ].join('\n'),
   });
-
-  if (spend?.enabled) {
-    const top = (spend.agents || []).filter(a => a.spend_usd > 0).slice(0, 5);
-    metrics.push({
-      fingerprint: 'kpi:spend',
-      title: 'Gateway spend',
-      body: [
-        '**Gateway spend**',
-        `Total: **$${Number(spend.totals?.spend_usd || 0).toFixed(4)}** · ${spend.totals?.calls || 0} calls · ${spend.totals?.tokens || 0} tokens`,
-        ...(top.length
-          ? ['', 'Top spenders:', ...top.map(a => `• ${a.agent_name}: $${a.spend_usd.toFixed(4)}${a.budget_usd ? ` / $${a.budget_usd.toFixed(2)}` : ''}`)]
-          : ['', '_No spend recorded yet._']),
-      ].join('\n'),
-    });
-  }
 
   if (recentRuns.length) {
     const icon = { done: '✅', error: '🔴', running: '🟢', stopped: '🟡' };
@@ -192,8 +147,6 @@ function computeMetrics({ spend, gateway, ollama, teamsCount = 0, runningCount =
 // ── Telemetry gathering ───────────────────────────────────────────────────────
 async function gatherInputs() {
   const inputs = {};
-  try { inputs.spend = await getGatewaySpendSummary(); } catch { inputs.spend = null; }
-  try { inputs.gateway = gatewayHealth.getGatewayStatus(); } catch { inputs.gateway = null; }
   try { inputs.logs = getRecentLogs(200); } catch { inputs.logs = []; }
   try {
     inputs.erroredRuns = db.prepare(`

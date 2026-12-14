@@ -302,7 +302,6 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
         max_tokens: form.max_tokens,
         context_length: form.context_length,
         reasoning: !!form.reasoning,
-        gateway_budget_usd: form.gateway_budget_usd ?? null,
       };
       const result = await api.createAgentFromStaffProfile(staffProfileId, body);
       await fetchAgents();
@@ -388,7 +387,7 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
       <AdvancedDisclosure
         id="agent-model-advanced"
         title="Advanced model settings"
-        summary={`Output ${form.max_tokens.toLocaleString()} tokens · context ${form.context_length.toLocaleString()}${form.gateway_budget_usd != null ? ` · budget $${form.gateway_budget_usd}` : ''}`}
+        summary={`Output ${form.max_tokens.toLocaleString()} tokens · context ${form.context_length.toLocaleString()}`}
       >
         <div className="flex flex-col gap-4">
           <div>
@@ -411,20 +410,6 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
               onChange={e => set('context_length', parseInt(e.target.value))}
               className="w-full accent-blue-500" />
             <div className="flex justify-between text-xs text-gray-500 mt-1"><span>2k</span><span>128k</span></div>
-          </div>
-          <div>
-            <label className="text-sm font-medium text-gray-300 block mb-1">
-              LLM Gateway budget (USD)
-              <span className="text-gray-500 font-normal ml-2 text-xs">optional — caps this agent's spend via a dedicated gateway key</span>
-            </label>
-            <input
-              type="number" min="0" step="0.5"
-              value={form.gateway_budget_usd ?? ''}
-              onChange={e => set('gateway_budget_usd', e.target.value === '' ? null : parseFloat(e.target.value))}
-              placeholder="No limit"
-              className="w-40 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-sm text-gray-200"
-            />
-            <p className="text-xs text-gray-600 mt-1">Requires the LLM gateway (Settings → Model Providers). When set, calls run on a per-agent key with this hard cap; changing it re-mints the key.</p>
           </div>
         </div>
       </AdvancedDisclosure>

@@ -75,15 +75,12 @@ describe('frontend workflow regression helpers', () => {
     });
   });
 
-  it('summarizes settings-save behavior for gateway and webhook controls', () => {
+  it('summarizes settings-save behavior for webhook controls', () => {
     expect(settingsSaveState({
-      llm_gateway_url: ' http://127.0.0.1:4000/v1 ',
       ngrok_enabled: 'true',
       webhook_public_url: ' https://hooks.example.test ',
     })).toEqual({
       canSave: true,
-      gatewayOn: true,
-      cloudKeysBypassed: true,
       ngrokAutoStart: true,
       manualWebhookUrl: 'https://hooks.example.test',
     });

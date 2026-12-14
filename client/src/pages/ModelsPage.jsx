@@ -8,7 +8,6 @@ import { pickStarterModel } from '../lib/starterAgent';
 import { api } from '../lib/api';
 
 const CLOUD = [
-  { id: 'gateway', label: 'LLM Gateway', emoji: '🔀' },
   { id: 'anthropic', label: 'Anthropic', emoji: '🟣' },
   { id: 'openai', label: 'OpenAI', emoji: '🟢' },
   { id: 'gemini', label: 'Google Gemini', emoji: '🔵' },
@@ -40,17 +39,15 @@ function CloudModels() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {CLOUD.map(prov => {
             const list = (grouped && grouped[prov.id]) || [];
-            const isGateway = prov.id === 'gateway';
             const live = list.some(m => m.source === 'live');
-            const active = isGateway ? list.length > 0 : live;
             return (
               <div key={prov.id} className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex flex-col gap-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-gray-200 flex items-center gap-2">
                     <span>{prov.emoji}</span> {prov.label}
                   </h3>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full border ${active ? 'text-green-400 border-green-500/30 bg-green-500/10' : 'text-gray-500 border-gray-700 bg-gray-800/50'}`}>
-                    {isGateway ? (active ? 'Failover pool' : 'Off') : live ? 'Key set' : 'No key'}
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full border ${live ? 'text-green-400 border-green-500/30 bg-green-500/10' : 'text-gray-500 border-gray-700 bg-gray-800/50'}`}>
+                    {live ? 'Key set' : 'No key'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -63,10 +60,7 @@ function CloudModels() {
                     </div>
                   ))}
                 </div>
-                {isGateway && active && (
-                  <p className="text-[11px] text-gray-600">Failover aliases — each routes across providers with automatic retry.</p>
-                )}
-                {!isGateway && !live && list.length > 0 && (
+                {!live && list.length > 0 && (
                   <p className="text-[11px] text-gray-600">Suggested ids shown — add a key to load the live list.</p>
                 )}
               </div>

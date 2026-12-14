@@ -35,9 +35,6 @@ jobs:
       - name: Server lint
         run: npm run lint:server
 
-      - name: Gateway model id validation
-        run: npm run lint:gateway-models
-
       - name: Client lint
         run: npm run lint --prefix client
 

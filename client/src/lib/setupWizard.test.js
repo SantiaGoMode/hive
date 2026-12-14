@@ -12,7 +12,6 @@ const baseStatus = {
   npx: { present: true },
   uvx: { present: false },
   providers: { anthropic: false, openai: false, gemini: false },
-  gateway: { configured: false },
 };
 
 describe('step navigation', () => {
@@ -41,9 +40,8 @@ describe('hasModelAccess', () => {
     expect(hasModelAccess({ ...baseStatus, ollama: { ...baseStatus.ollama, reachable: true, installed_models: 1 } })).toBe(true);
   });
 
-  it('accepts a provider key or a configured gateway', () => {
+  it('accepts a configured cloud provider key', () => {
     expect(hasModelAccess({ ...baseStatus, providers: { ...baseStatus.providers, openai: true } })).toBe(true);
-    expect(hasModelAccess({ ...baseStatus, gateway: { configured: true } })).toBe(true);
   });
 });
 

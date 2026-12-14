@@ -5,7 +5,6 @@ const db = require('../../db');
 const colonyTeams = require('../colonyTeams');
 const workItems = require('../colonyWorkItems');
 const staffDirectory = require('../staffDirectory');
-const gatewayHealth = require('../gatewayHealth');
 const { logger } = require('../logger');
 const bindings = require('./bindings');
 const missions = require('./missions');
@@ -192,14 +191,11 @@ async function handleStatus(interaction) {
   const runningRuns = db.prepare("SELECT COUNT(*) AS n FROM colonies WHERE status='running'").get().n;
   const teams = db.prepare('SELECT COUNT(*) AS n FROM colony_teams').get().n;
   const agents = db.prepare('SELECT COUNT(*) AS n FROM agents WHERE ephemeral=0 OR ephemeral IS NULL').get().n;
-  let gateway = null;
-  try { gateway = gatewayHealth.getGatewayStatus(); } catch { /* gateway optional */ }
   const mem = process.memoryUsage();
   const lines = [
     '**Hive status**',
     `Uptime: ${formatDuration(process.uptime() * 1000)} · RSS: ${Math.round(mem.rss / 1024 / 1024)} MB`,
     `Colonies: ${teams} team${teams === 1 ? '' : 's'}, ${runningRuns} mission${runningRuns === 1 ? '' : 's'} running · Agents: ${agents}`,
-    gateway?.enabled ? `Gateway: ${gateway.reachable ? '🟢 reachable' : `🔴 ${gateway.message || 'unreachable'}`}` : 'Gateway: not configured',
   ];
   await interaction.reply({ content: lines.join('\n') });
 }
@@ -336,7 +332,6 @@ async function handleSettings(interaction) {
   const lines = [
     '**Hive settings** (non-secret)',
     `Models endpoint: \`${setting('ollama_url') || '(default)'}\``,
-    `LLM gateway: ${setting('llm_gateway_url') ? `\`${setting('llm_gateway_url')}\`` : '_not configured_'}`,
     `Webhook public URL: ${setting('webhook_public_url') ? `\`${setting('webhook_public_url')}\`` : '_not set_'}`,
     `Health repo: ${setting('discord_health_repo') ? `\`${setting('discord_health_repo')}\`` : '_not set_'}`,
     '',

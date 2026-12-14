@@ -66,7 +66,7 @@ export function preferredFlatModel(flat) {
   return preferredColonyModel(flat.map(m => ({ name: m.id }))) || ids[0] || '';
 }
 
-export const PROVIDER_LABEL = { gateway: 'LLM Gateway (failover)', ollama: 'Local (Ollama)', anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Gemini' };
+export const PROVIDER_LABEL = { ollama: 'Local (Ollama)', anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Gemini' };
 
 export const BOARD_LANES = [
   { id: 'backlog', label: 'Backlog' },

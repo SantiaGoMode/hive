@@ -47,14 +47,9 @@ describe('pickStarterModel', () => {
     expect(pickStarterModel(grouped)).toBe('llama3.2:3b');
   });
 
-  it('falls back to gateway aliases, then live cloud models', () => {
+  it('falls back to live cloud models when no local ollama models are installed', () => {
     expect(pickStarterModel({
       ollama: [],
-      gateway: [{ id: 'gateway/hive-smart', source: 'gateway' }],
-    })).toBe('gateway/hive-smart');
-    expect(pickStarterModel({
-      ollama: [],
-      gateway: [],
       anthropic: [{ id: 'anthropic/claude-sonnet-4-6', source: 'live' }],
     })).toBe('anthropic/claude-sonnet-4-6');
   });

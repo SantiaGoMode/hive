@@ -162,35 +162,16 @@ describe('bindings', () => {
 
 // ── Sentinel detection rules ──────────────────────────────────────────────────
 describe('sentinel.computeFindings', () => {
-  it('flags budget burn at 80% (warning) and 100% (alert)', () => {
+  it('flags unreachable in-use Ollama', () => {
     const findings = computeFindings({
-      spend: { agents: [
-        { agent_id: 'a1', agent_name: 'Dev', spend_usd: 0.9, budget_usd: 1 },
-        { agent_id: 'a2', agent_name: 'QA', spend_usd: 1.2, budget_usd: 1 },
-        { agent_id: 'a3', agent_name: 'PM', spend_usd: 0.1, budget_usd: 1 },
-        { agent_id: 'a4', agent_name: 'NoCap', spend_usd: 99, budget_usd: null },
-      ] },
-    });
-    const byFp = new Map(findings.map(f => [f.fingerprint, f]));
-    assert.equal(byFp.get('spend:a1').severity, 'warning');
-    assert.equal(byFp.get('spend:a2').severity, 'alert');
-    assert.equal(byFp.has('spend:a3'), false);
-    assert.equal(byFp.has('spend:a4'), false);
-  });
-
-  it('flags an unreachable gateway and unreachable in-use Ollama', () => {
-    const findings = computeFindings({
-      gateway: { enabled: true, reachable: false, message: 'ECONNREFUSED' },
       ollama: { inUse: true, reachable: false, url: 'http://localhost:11434' },
     });
     const fps = findings.map(f => f.fingerprint);
-    assert.ok(fps.includes('gateway:unreachable'));
     assert.ok(fps.includes('ollama:unreachable'));
   });
 
-  it('ignores a healthy gateway and unused Ollama', () => {
+  it('ignores unused Ollama', () => {
     const findings = computeFindings({
-      gateway: { enabled: true, reachable: true },
       ollama: { inUse: false, reachable: false, url: null },
     });
     assert.equal(findings.length, 0);

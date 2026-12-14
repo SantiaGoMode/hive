@@ -4,13 +4,16 @@
 // model name with a TTL (capabilities only change when a model is re-pulled).
 
 const TTL_MS = 10 * 60 * 1000;
+const ERROR_TTL_MS = 5 * 1000;
 const PROBE_TIMEOUT_MS = 3000;
-const cache = new Map(); // model name → { at, caps: string[] | null }
+const cache = new Map(); // `${ollamaUrl}|${model}` → { at, ttl, caps: string[] | null }
 
 async function getCapabilities(model, ollamaUrl) {
-  const hit = cache.get(model);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.caps;
+  const key = `${ollamaUrl || ''}|${model || ''}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.caps;
   let caps = null; // null = unknown (old Ollama / probe failed) — treat as permissive
+  let ok = false;
   try {
     const res = await fetch(`${ollamaUrl}/api/show`, {
       method: 'POST',
@@ -19,11 +22,12 @@ async function getCapabilities(model, ollamaUrl) {
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     if (res.ok) {
+      ok = true;
       const info = await res.json();
       caps = Array.isArray(info.capabilities) ? info.capabilities : null;
     }
-  } catch { /* Ollama down or slow — leave unknown */ }
-  cache.set(model, { at: Date.now(), caps });
+  } catch { /* Ollama down or slow — leave unknown with short retry TTL */ }
+  cache.set(key, { at: Date.now(), ttl: ok ? TTL_MS : ERROR_TTL_MS, caps });
   return caps;
 }
 

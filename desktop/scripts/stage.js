@@ -47,9 +47,6 @@ fs.cpSync(path.join(repo, 'server'), path.join(staging, 'server'), {
 fs.copyFileSync(path.join(repo, 'package.json'), path.join(staging, 'package.json'));
 fs.copyFileSync(path.join(repo, 'package-lock.json'), path.join(staging, 'package-lock.json'));
 fs.cpSync(clientDist, path.join(staging, 'client', 'dist'), { recursive: true });
-// Gateway alias config — read (optionally) at startup to list gateway models.
-fs.mkdirSync(path.join(staging, 'gateway'), { recursive: true });
-fs.copyFileSync(path.join(repo, 'gateway', 'litellm.config.yaml'), path.join(staging, 'gateway', 'litellm.config.yaml'));
 
 // Production dependencies, then rebuild the non-N-API native module for
 // Electron. @ngrok/ngrok is N-API (ABI-stable) and keeps its prebuilds.

@@ -24,7 +24,6 @@ const fakeProbes = {
   tool: async (cmd) => (cmd === 'uvx' ? { present: false } : { present: true, version: `${cmd} 1.0` }),
   githubToken: () => 'ghp_fake',
   keyFor: (p) => (p === 'anthropic' ? 'sk-ant-x' : ''),
-  gateway: () => ({ configured: false, reachable: null }),
 };
 
 describe('setup status lib', () => {
@@ -38,13 +37,12 @@ describe('setup status lib', () => {
     assert.equal(s.gh.authenticated, true);
     assert.equal(s.uvx.present, false);
     assert.deepEqual(s.providers, { anthropic: true, openai: false, gemini: false });
-    assert.equal(s.gateway.configured, false);
   });
 
   it('never throws when every probe fails', async () => {
     const boom = () => { throw new Error('probe exploded'); };
     const s = await getSetupStatus({
-      ollama: boom, docker: boom, tool: boom, githubToken: boom, keyFor: boom, gateway: boom,
+      ollama: boom, docker: boom, tool: boom, githubToken: boom, keyFor: boom,
     });
     assert.equal(s.ollama.reachable, false);
     assert.equal(s.docker.available, false);

@@ -101,16 +101,10 @@ function bestModel(entries, { coder = false } = {}) {
 function proposeModelPlan(recipe, grouped, { cloudEnabled = false, fallback = 'llama3.1:8b' } = {}) {
   const pool = flattenPool(grouped, cloudEnabled);
 
-  // When the gateway is on (cloud), prefer its capability aliases so each role
-  // gets automatic multi-provider failover instead of a single concrete model.
-  const aliasIds = new Set((grouped?.gateway || []).map(e => e.id));
-  const useAliases = cloudEnabled && aliasIds.size > 0;
-  const alias = (name, fb) => (useAliases && aliasIds.has(`gateway/${name}`)) ? `gateway/${name}` : fb;
-
-  const strongest = alias('hive-smart', bestModel(pool) || fallback);
-  const coding = alias('hive-coding', bestModel(pool, { coder: true }) || strongest);
+  const strongest = bestModel(pool) || fallback;
+  const coding = bestModel(pool, { coder: true }) || strongest;
   // General-purpose: prefer a mid model, else the strongest.
-  const general = alias('hive-smart', bestModel(pool) || strongest);
+  const general = bestModel(pool) || strongest;
 
   const plan = { operator: strongest };
   const roles = (recipe && Array.isArray(recipe.roles)) ? recipe.roles : [];
@@ -150,7 +144,7 @@ async function proposeModelPlanLLM(recipe, grouped, { cloudEnabled = false, goal
     .map(r => `- ${r.key} (${r.role}): ${isCodingRole(r) ? 'writes/inspects code' : 'analysis/planning/writing'}`)
     .join('\n');
   const allowedIds = pool.map(e => e.id).join(', ');
-  const sys = 'You are a Colony Operator provisioning a software team. Choose the most cost-effective capable model for each role. Coding roles benefit from strong coding models; analysis/planning roles can use lighter models. If "gateway/" capability aliases (e.g. gateway/hive-smart, gateway/hive-coding, gateway/hive-cheap) are in the allowed list, PREFER them — they automatically fail over across providers if one is unavailable. Respond with ONLY a JSON object mapping each role key (and "operator") to a model id chosen strictly from the allowed list. No prose, no code fences.';
+  const sys = 'You are a Colony Operator provisioning a software team. Choose the most cost-effective capable model for each role. Coding roles benefit from strong coding models; analysis/planning roles can use lighter models. Respond with ONLY a JSON object mapping each role key (and "operator") to a model id chosen strictly from the allowed list. No prose, no code fences.';
   const user = `Mission: ${goal || '(unspecified)'}\nCloud models ${cloudEnabled ? 'ENABLED' : 'DISABLED (local only)'}.\nRoles:\n${roleLines}\n\nAllowed model ids (choose only from these): ${allowedIds}\n\nReturn JSON like {"operator":"<id>","<role_key>":"<id>", ...}.`;
 
   try {

@@ -45,12 +45,9 @@ export function pipelineCreationState({ name = '', steps = [], agents = [], avai
 }
 
 export function settingsSaveState(config = {}) {
-  const gatewayOn = !!String(config.llm_gateway_url || '').trim();
   const ngrokAutoStart = config.ngrok_enabled === true || config.ngrok_enabled === 'true';
   return {
     canSave: true,
-    gatewayOn,
-    cloudKeysBypassed: gatewayOn,
     ngrokAutoStart,
     manualWebhookUrl: String(config.webhook_public_url || '').trim() || null,
   };

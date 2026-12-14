@@ -27,6 +27,8 @@ const DEFAULT_DEPS = {
 // surface them separately; they are not part of the saved visible text.
 async function streamRound(ws, messages, model, tools, signal, options = {}, streamChat = DEFAULT_DEPS.streamChat) {
   let text = '';
+  let thinking = '';
+  let reasoningMetadata = null;
   const toolCalls = [];
   let doneReason = 'stop';
   let stats = null;
@@ -36,7 +38,13 @@ async function streamRound(ws, messages, model, tools, signal, options = {}, str
       text += ev.delta;
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'chunk', content: ev.delta }));
     } else if (ev.type === 'thinking') {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'chunk', content: ev.delta, kind: 'thinking' }));
+      if (ev.delta) {
+        thinking += ev.delta;
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'chunk', content: ev.delta, kind: 'thinking' }));
+      }
+      if (ev.providerMetadata) {
+        reasoningMetadata = { ...(reasoningMetadata || {}), ...ev.providerMetadata };
+      }
     } else if (ev.type === 'tool_call') {
       toolCalls.push(ev.call);
     } else if (ev.type === 'done') {
@@ -45,7 +53,7 @@ async function streamRound(ws, messages, model, tools, signal, options = {}, str
     }
   }
 
-  return { text, toolCalls, doneReason, stats };
+  return { text, thinking, reasoningMetadata, toolCalls, doneReason, stats };
 }
 
 function toSessionContent(content) {
@@ -187,11 +195,16 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
   try {
     let completed = false;
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-      const { text, toolCalls, doneReason, stats } = await streamRound(
+      const { text, thinking, reasoningMetadata, toolCalls, doneReason, stats } = await streamRound(
         ws, messages, model, tools, ctrl.signal, inferenceOptions, streamChat,
       );
 
-      const assistantMsg = { role: 'assistant', content: text };
+      const assistantMsg = {
+        role: 'assistant',
+        content: text,
+        ...(thinking ? { thinking } : {}),
+        ...(reasoningMetadata ? { reasoning_metadata: reasoningMetadata } : {}),
+      };
       if (toolCalls.length) assistantMsg.tool_calls = toolCalls;
       messages.push(assistantMsg);
 

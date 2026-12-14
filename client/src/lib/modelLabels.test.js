@@ -38,24 +38,23 @@ describe('modelBadge', () => {
 });
 
 describe('modelGroupHeading', () => {
-  it('labels ollama as local and flags gateway as recommended', () => {
+  it('labels ollama as local and cloud providers by name', () => {
     expect(modelGroupHeading('ollama')).toBe('Ollama (local)');
-    expect(modelGroupHeading('gateway')).toBe('LLM Gateway (recommended)');
     expect(modelGroupHeading('anthropic')).toBe('Anthropic');
+    expect(modelGroupHeading('openai')).toBe('OpenAI');
   });
 });
 
 describe('orderedModelGroups', () => {
-  it('orders by MODEL_PROVIDER_ORDER with gateway first and skips empty groups', () => {
+  it('orders by MODEL_PROVIDER_ORDER with ollama first and skips empty groups', () => {
     const grouped = {
       openai: [{ id: 'openai/gpt-5', name: 'gpt-5' }],
       ollama: [{ id: 'llama3', name: 'llama3' }],
-      gateway: [{ id: 'gateway/hive-smart', name: 'hive-smart' }],
       anthropic: [], // empty → skipped
     };
     const out = orderedModelGroups(grouped);
-    expect(out.map(([p]) => p)).toEqual(['gateway', 'ollama', 'openai']);
-    expect(MODEL_PROVIDER_ORDER[0]).toBe('gateway');
+    expect(out.map(([p]) => p)).toEqual(['ollama', 'openai']);
+    expect(MODEL_PROVIDER_ORDER[0]).toBe('ollama');
   });
 
   it('appends unknown providers after the known order', () => {

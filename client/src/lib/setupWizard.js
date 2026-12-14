@@ -17,7 +17,6 @@ export function prevStep(step) {
 export function hasModelAccess(status) {
   if (!status) return false;
   if (status.ollama?.reachable && status.ollama.installed_models > 0) return true;
-  if (status.gateway?.configured) return true;
   const p = status.providers || {};
   return !!(p.anthropic || p.openai || p.gemini);
 }

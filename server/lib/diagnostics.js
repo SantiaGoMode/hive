@@ -39,7 +39,6 @@ function colonyEventState() {
 function buildDiagnostics() {
   const foreignKeyViolations = safe(() => db.pragma('foreign_key_check'), []);
   const discord = safe(() => require('./discord').status(), null);
-  const gateway = safe(() => require('./gatewayHealth').getGatewayStatus(), null);
   return {
     format: 'hive-support-diagnostics',
     format_version: 1,
@@ -80,7 +79,6 @@ function buildDiagnostics() {
       active_pipeline_runs: safe(() => require('./pipelineRunner').activeRunCount(), null),
     },
     integrations: {
-      gateway: gateway ? { enabled: Boolean(gateway.enabled), reachable: Boolean(gateway.reachable) } : null,
       discord: discord ? { state: discord.state, setup_required: Boolean(discord.setup_required) } : null,
       ngrok_active: safe(() => Boolean(require('./ngrokService').getTunnelUrl()), false),
       credentials_present: {

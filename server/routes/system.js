@@ -10,9 +10,6 @@ const { getRecentLogs } = require('../lib/logger');
 const colonyRunner = require('../lib/colonyRunner');
 const scheduler = require('../lib/scheduler');
 const schedulerLifecycle = require('../lib/schedulerLifecycle');
-const providers = require('../lib/providers');
-const gatewayHealth = require('../lib/gatewayHealth');
-const gatewaySpend = require('../lib/gatewaySpend');
 const setupStatus = require('../lib/setupStatus');
 const { invalidateSettingsCache } = require('../lib/config');
 const databaseMaintenance = require('../lib/databaseMaintenance');
@@ -51,10 +48,9 @@ router.get('/status', async (req, res) => {
 });
 
 // GET /api/system/metrics — operational snapshot for the health dashboard (#7).
-// Cheap and non-hanging: a short Ollama probe, gateway config (no live probe),
-// background-task counts, and recent warnings/errors from the logger ring
-// buffer. Each source is guarded so one failure can't break the endpoint, and
-// no secrets are returned (the gateway key/url-with-creds is never included).
+// Cheap and non-hanging: a short Ollama probe, background-task counts, and
+// recent warnings/errors from the logger ring buffer. Each source is guarded so
+// one failure can't break the endpoint, and no secrets are returned.
 router.get('/metrics', async (req, res) => {
   let ollamaReachable = false;
   let loadedModels = 0;
@@ -77,12 +73,6 @@ router.get('/metrics', async (req, res) => {
     }
   } catch { /* Ollama down → reachable:false */ }
 
-  const gw = safe(() => providers.gatewayConfig(), { enabled: false });
-  const gatewayStatus = gw.enabled
-    ? await gatewayHealth.probeGateway()
-    : gatewayHealth.getGatewayStatus();
-  const spend = await gatewaySpend.getGatewaySpendSummary();
-
   res.json({
     uptime_s: Math.round(process.uptime()),
     pid: process.pid,
@@ -98,14 +88,13 @@ router.get('/metrics', async (req, res) => {
     scheduled_tasks: safe(() => scheduler.scheduledCount(), null),
     scheduler_lifecycle: safe(() => schedulerLifecycle.statuses(), null),
     ollama: { reachable: ollamaReachable, url: getOllamaUrl(), loaded_models: loadedModels, loaded_model_details: loadedModelDetails },
-    gateway: { ...gatewayStatus, spend }, // sanitized: never expose gateway url/key
     discord: safe(() => require('../lib/discord').status(), null),
     recent_logs: safe(() => getRecentLogs(50), []),
   });
 });
 
 // GET /api/system/setup — aggregated dependency snapshot for the first-run
-// setup wizard: Ollama, Docker, CLI tools, provider keys, gateway.
+// setup wizard: Ollama, Docker, CLI tools, provider keys.
 router.get('/setup', async (req, res) => {
   res.json(await setupStatus.getSetupStatus());
 });

@@ -51,34 +51,6 @@ describe('secret references', () => {
   });
 });
 
-describe('LLM gateway settings', () => {
-  const originalKey = process.env.LLM_GATEWAY_KEY;
-
-  afterEach(() => {
-    db.prepare("DELETE FROM app_settings WHERE key IN ('llm_gateway_url', 'llm_gateway_key')").run();
-    if (originalKey === undefined) delete process.env.LLM_GATEWAY_KEY;
-    else process.env.LLM_GATEWAY_KEY = originalKey;
-  });
-
-  it('masks the gateway key but exposes the gateway url in plaintext', () => {
-    db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)')
-      .run('llm_gateway_url', 'http://127.0.0.1:4000/v1');
-    db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)')
-      .run('llm_gateway_key', 'sk-secret-virtual-key');
-
-    const out = configRouter._test.readConfig();
-    assert.equal(out.llm_gateway_url, 'http://127.0.0.1:4000/v1');
-    assert.match(out.llm_gateway_key, /^••••••••/);
-    assert.ok(!out.llm_gateway_key.includes('virtual-key'));
-  });
-
-  it('reports the gateway key as env-provided when set via LLM_GATEWAY_KEY', () => {
-    process.env.LLM_GATEWAY_KEY = 'env-virtual-key';
-    const out = configRouter._test.readConfig();
-    assert.equal(out.llm_gateway_key_from_env, true);
-  });
-});
-
 describe('MCP secret env handling', () => {
   const original = process.env.HIVE_TEST_MCP_KEY;
 

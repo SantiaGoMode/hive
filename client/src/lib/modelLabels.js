@@ -3,8 +3,6 @@ const PROVIDERS = {
   anthropic: { label: 'Anthropic', badge: 'Claude', color: 'purple' },
   openai: { label: 'OpenAI', badge: 'GPT', color: 'blue' },
   gemini: { label: 'Google Gemini', badge: 'Gemini', color: 'yellow' },
-  // Capability aliases routed through the LLM gateway (gateway/hive-smart, …).
-  gateway: { label: 'LLM Gateway', badge: 'Gateway', color: 'teal' },
 };
 
 export function parseModelId(modelId = '') {
@@ -25,7 +23,7 @@ export function providerLabel(provider) {
 
 export function modelOptionLabel(entry) {
   const name = entry?.name || entry?.id || '';
-  const source = ['fallback', 'live', 'gateway'].includes(entry?.source) ? entry.source : '';
+  const source = ['fallback', 'live'].includes(entry?.source) ? entry.source : '';
   return source ? `${name} (${source})` : name;
 }
 
@@ -44,15 +42,12 @@ export function hasAnyModelOption(groupedModels) {
   return Object.values(groupedModels).some(list => Array.isArray(list) && list.length > 0);
 }
 
-// Display order for the model picker. Gateway first — the gateway/hive-* failover
-// aliases are the recommended default; then local, then the cloud providers.
-export const MODEL_PROVIDER_ORDER = ['gateway', 'ollama', 'anthropic', 'openai', 'gemini'];
+// Display order for the model picker: local first, then frontier cloud providers.
+export const MODEL_PROVIDER_ORDER = ['ollama', 'anthropic', 'openai', 'gemini'];
 
-// optgroup heading for a provider. Ollama is local; the gateway group is flagged
-// recommended so the picker steers toward the failover aliases.
+// optgroup heading for a provider.
 export function modelGroupHeading(provider) {
   if (provider === 'ollama') return 'Ollama (local)';
-  if (provider === 'gateway') return `${providerLabel(provider)} (recommended)`;
   return providerLabel(provider);
 }
 

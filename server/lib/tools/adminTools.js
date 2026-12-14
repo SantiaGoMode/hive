@@ -18,13 +18,13 @@ const mcpStatus = () => { try { return require('../mcpClient').getStatus(); } ca
 // Settings the Steward may read (secrets excluded entirely).
 const READABLE_SETTINGS = [
   'ollama_url', 'theme', 'accent_color', 'font_size', 'ngrok_domain', 'ngrok_enabled',
-  'webhook_public_url', 'llm_gateway_url', 'hive_allowed_origins', 'discord_health_repo',
+  'webhook_public_url', 'hive_allowed_origins', 'discord_health_repo',
   'colony_timeout_minutes',
 ];
 // Settings the Steward may write — strictly UI/operational preferences.
-// Network-routing and exposure settings (ollama_url, llm_gateway_url,
-// ngrok_*, webhook_public_url) are intentionally excluded so a prompt-injected
-// agent cannot redirect LLM traffic or expose Hive publicly.
+// Network-routing and exposure settings (ollama_url, ngrok_*, webhook_public_url)
+// are intentionally excluded so a prompt-injected agent cannot redirect traffic
+// or expose Hive publicly.
 const WRITABLE_SETTINGS = [
   'theme', 'accent_color', 'font_size', 'discord_health_repo',
   'colony_timeout_minutes',

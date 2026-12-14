@@ -20,35 +20,6 @@ const CLOUD_PROVIDERS = [
   { id: 'gemini',    key: 'gemini_api_key',    label: 'Google Gemini',      hint: 'aistudio.google.com → API Keys' },
 ];
 
-function GatewayStatus({ status, loading }) {
-  if (loading) {
-    return (
-      <span className="text-xs text-gray-500 flex items-center gap-1">
-        <Loader size={11} className="animate-spin" /> Checking gateway...
-      </span>
-    );
-  }
-  if (!status?.enabled) {
-    return (
-      <span className="text-xs text-gray-500 flex items-center gap-1">
-        <WifiOff size={11} /> Gateway not configured
-      </span>
-    );
-  }
-  if (status.reachable) {
-    return (
-      <span className="text-xs text-emerald-400/80 flex items-center gap-1">
-        <CheckCircle size={11} /> Gateway reachable
-      </span>
-    );
-  }
-  return (
-    <span className="text-xs text-red-400 flex items-center gap-1">
-      <XCircle size={11} /> {status.message || 'Gateway unreachable'}
-    </span>
-  );
-}
-
 function DiscordBridgeStatus({ status }) {
   if (!status) return null;
   if (status.state === 'connected') {
@@ -69,16 +40,6 @@ function DiscordBridgeStatus({ status }) {
     return <span className="text-xs text-red-400">Error: {status.error}</span>;
   }
   return <span className="text-xs text-gray-500">Disabled</span>;
-}
-
-function money(value) {
-  if (value == null) return 'n/a';
-  return `$${Number(value).toFixed(value > 0 && value < 0.01 ? 4 : 2)}`;
-}
-
-function percent(value) {
-  if (value == null) return 'n/a';
-  return `${Math.round(Number(value) * 100)}%`;
 }
 
 function AdvancedDisclosure({ id, title, summary, children, defaultOpen = false }) {
@@ -107,57 +68,13 @@ function AdvancedDisclosure({ id, title, summary, children, defaultOpen = false 
   );
 }
 
-function GatewaySpendSummary({ spend }) {
-  if (!spend?.enabled) return null;
-  const topAgents = spend.agents?.slice(0, 5) || [];
-  return (
-    <div className="rounded-lg border border-gray-800 bg-gray-950/50 p-3 flex flex-col gap-3">
-      <div className="grid grid-cols-3 gap-2">
-        <div>
-          <p className="text-[11px] text-gray-500">Spend</p>
-          <p className="text-sm font-medium text-gray-200">{money(spend.totals?.spend_usd)}</p>
-        </div>
-        <div>
-          <p className="text-[11px] text-gray-500">Calls</p>
-          <p className="text-sm font-medium text-gray-200">{spend.totals?.calls ?? 0}</p>
-        </div>
-        <div>
-          <p className="text-[11px] text-gray-500">Cache hits</p>
-          <p className="text-sm font-medium text-gray-200">{percent(spend.totals?.cache_hit_rate)}</p>
-        </div>
-      </div>
-      <div className="flex items-center gap-1 text-[11px] text-gray-500">
-        {spend.persistence?.spend_logs_reachable ? <CheckCircle size={10} className="text-emerald-400" /> : <XCircle size={10} className="text-red-400" />}
-        <span>{spend.persistence?.message || 'Spend log status unavailable'}</span>
-      </div>
-      {topAgents.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          {topAgents.map(agent => (
-            <div key={agent.agent_id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 text-xs">
-              <span className="truncate text-gray-300">{agent.agent_name || agent.agent_id}</span>
-              <span className="text-gray-400">{money(agent.spend_usd)}</span>
-              <span className={agent.budget_remaining_usd != null && agent.budget_remaining_usd <= 0 ? 'text-red-400' : 'text-gray-500'}>
-                {agent.budget_usd == null ? 'no cap' : `${money(agent.budget_remaining_usd)} left`}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ModelProvidersSection({ config, setConfig, gatewayStatus, gatewayLoading }) {
+function ModelProvidersSection({ config, setConfig }) {
   const [testing, setTesting] = useState(null);
   const [results, setResults] = useState({});
   const [clearing, setClearing] = useState(false);
 
   // A value is "masked" (a stored secret we shouldn't resend) if it contains a bullet.
   const isMasked = (v) => typeof v === 'string' && v.includes('•');
-
-  // When a gateway URL is set, cloud keys live in the gateway and the per-provider
-  // key inputs are bypassed — disable them and say so, rather than inviting dead edits.
-  const gatewayOn = !!(config.llm_gateway_url || '').trim();
 
   const test = async (provider) => {
     setTesting(provider);
@@ -194,26 +111,20 @@ function ModelProvidersSection({ config, setConfig, gatewayStatus, gatewayLoadin
         <h3 className="text-sm font-medium text-gray-200 flex items-center gap-2"><Cpu size={16} className="text-blue-400" /> Model Providers</h3>
         <p className="text-xs text-gray-500 mt-1">Add an API key to use a provider's cloud models. Ollama needs no key. Keys are stored locally and never shown again once saved.</p>
       </div>
-      {gatewayOn && (
-        <p className="text-xs text-emerald-400/80 flex items-center gap-1">
-          <CheckCircle size={11} /> Cloud keys are managed by the LLM gateway below — the per-provider keys here are bypassed. "Test" checks the gateway.
-        </p>
-      )}
       {CLOUD_PROVIDERS.map(p => {
         const val = config[p.key] || '';
         const saved = isMasked(val);
         const res = results[p.id];
         return (
-          <div key={p.id} className={`flex flex-col gap-1 ${gatewayOn ? 'opacity-60' : ''}`}>
+          <div key={p.id} className="flex flex-col gap-1">
             <div className="flex items-end gap-2">
               <div className="flex-1">
                 <Input
                   label={p.label}
                   type="password"
                   value={val}
-                  disabled={gatewayOn}
                   onChange={e => setConfig(c => ({ ...c, [p.key]: e.target.value }))}
-                  placeholder={gatewayOn ? 'Managed by the LLM gateway' : saved ? 'Saved — type to replace' : `API key (${p.hint})`}
+                  placeholder={saved ? 'Saved — type to replace' : `API key (${p.hint})`}
                 />
               </div>
               <Button size="sm" variant="secondary" onClick={() => test(p.id)} disabled={testing === p.id}>
@@ -229,46 +140,18 @@ function ModelProvidersSection({ config, setConfig, gatewayStatus, gatewayLoadin
       })}
       <p className="text-xs text-gray-600">Tip: you can also set <code className="bg-gray-800 px-1 rounded">ANTHROPIC_API_KEY</code>, <code className="bg-gray-800 px-1 rounded">OPENAI_API_KEY</code>, or <code className="bg-gray-800 px-1 rounded">GEMINI_API_KEY</code> as environment variables instead.</p>
 
-      {config.llm_gateway_url && (
-        <div className="rounded-lg border border-emerald-700/30 bg-emerald-500/5 p-3">
-          <GatewayStatus status={gatewayStatus} loading={gatewayLoading} />
-          <GatewaySpendSummary spend={gatewayStatus?.spend} />
-        </div>
-      )}
-
       <AdvancedDisclosure
         id="settings-provider-advanced"
         title="Advanced provider settings"
-        summary={gatewayOn ? 'LLM gateway configured · stored-secret cleanup available' : 'LLM gateway and stored-secret cleanup'}
-        defaultOpen={gatewayOn}
+        summary="Stored-secret cleanup and setup wizard"
       >
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-2">
-            <h4 className="text-xs font-medium text-gray-300 flex items-center gap-2"><Cpu size={13} className="text-emerald-400" /> LLM Gateway (optional)</h4>
-            <p className="text-xs text-gray-500">Route all cloud providers through a local LiteLLM proxy that holds the real keys, so Hive only stores a revocable, localhost-scoped key. When a gateway URL is set, the per-provider keys above are bypassed for cloud calls.</p>
-            <Input
-              label="Gateway base URL"
-              value={config.llm_gateway_url || ''}
-              onChange={e => setConfig(c => ({ ...c, llm_gateway_url: e.target.value }))}
-              placeholder="e.g. http://127.0.0.1:4000/v1"
-            />
-            <Input
-              label="Gateway key"
-              type="password"
-              value={config.llm_gateway_key || ''}
-              onChange={e => setConfig(c => ({ ...c, llm_gateway_key: e.target.value }))}
-              placeholder={isMasked(config.llm_gateway_key || '') ? 'Saved — type to replace' : 'Virtual key (optional until gateway master_key is set)'}
-            />
-          </div>
-
-          <div className="pt-3 border-t border-gray-800/60 flex items-center gap-4">
-            <Button size="sm" variant="secondary" onClick={clearStoredSecrets} disabled={clearing} className="w-fit">
-              {clearing ? 'Clearing...' : 'Clear stored secrets'}
-            </Button>
-            <Link to="/setup" className="text-xs text-blue-400 hover:text-blue-300">
-              Run setup wizard again
-            </Link>
-          </div>
+        <div className="flex items-center gap-4">
+          <Button size="sm" variant="secondary" onClick={clearStoredSecrets} disabled={clearing} className="w-fit">
+            {clearing ? 'Clearing...' : 'Clear stored secrets'}
+          </Button>
+          <Link to="/setup" className="text-xs text-blue-400 hover:text-blue-300">
+            Run setup wizard again
+          </Link>
         </div>
       </AdvancedDisclosure>
     </div>
@@ -529,7 +412,6 @@ function SystemMonitor({ embedded = false }) {
 export function SettingsPage() {
   const [config, setConfig] = useState({ ollama_url: '' });
   const [metrics, setMetrics] = useState(null);
-  const [metricsLoading, setMetricsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [clearingBlackboard, setClearingBlackboard] = useState(false);
   const [clearingPipelineRuns, setClearingPipelineRuns] = useState(false);
@@ -539,13 +421,10 @@ export function SettingsPage() {
   const [tunnelActionLoading, setTunnelActionLoading] = useState(false);
 
   const refreshMetrics = useCallback(async () => {
-    setMetricsLoading(true);
     try {
       setMetrics(await api.getSystemMetrics());
     } catch {
       setMetrics(null);
-    } finally {
-      setMetricsLoading(false);
     }
   }, []);
 
@@ -650,8 +529,6 @@ export function SettingsPage() {
         <ModelProvidersSection
           config={config}
           setConfig={setConfig}
-          gatewayStatus={metrics?.gateway}
-          gatewayLoading={metricsLoading}
         />
 
         <div className="pt-4 border-t border-gray-800 flex flex-col gap-4">

@@ -8,9 +8,7 @@ const { logSwallowed } = require('../logSwallowed');
 
 // Providers we recognize as a model-id prefix. Anything else (or no prefix) is
 // treated as Ollama, so existing bare model names keep working unchanged.
-// "gateway/<alias>" routes a capability alias (e.g. gateway/hive-smart) through
-// the LLM gateway as-is, so its multi-provider failover pool applies.
-const KNOWN_PROVIDERS = ['ollama', 'anthropic', 'openai', 'gemini', 'gateway'];
+const KNOWN_PROVIDERS = ['ollama', 'anthropic', 'openai', 'gemini'];
 
 // "anthropic/claude-..." -> { provider: 'anthropic', modelId: 'claude-...' }
 // "llama3.1:8b"          -> { provider: 'ollama',    modelId: 'llama3.1:8b' }
@@ -102,18 +100,41 @@ function toModelMessages(messages) {
     if (m.role === 'assistant') {
       const text = stringContent(m.content);
       const calls = Array.isArray(m.tool_calls) ? m.tool_calls : [];
-      if (calls.length === 0) {
+      const thinking = typeof m.thinking === 'string' && m.thinking.trim() ? m.thinking : '';
+      const reasoningParts = Array.isArray(m.reasoning_parts) ? m.reasoning_parts.filter(p => p && p.text) : [];
+      if (calls.length === 0 && !thinking && reasoningParts.length === 0) {
         out.push({ role: 'assistant', content: text || '' });
         continue;
       }
-      pending = [];
+      if (calls.length > 0) pending = [];
       const parts = [];
+      if (reasoningParts.length > 0) {
+        for (const rp of reasoningParts) {
+          parts.push({
+            type: 'reasoning',
+            text: rp.text,
+            ...(rp.providerOptions ? { providerOptions: rp.providerOptions } : {}),
+          });
+        }
+      } else if (thinking) {
+        parts.push({
+          type: 'reasoning',
+          text: thinking,
+          ...(m.reasoning_metadata ? { providerOptions: m.reasoning_metadata } : {}),
+        });
+      }
       if (text) parts.push({ type: 'text', text });
       for (const tc of calls) {
         const toolName = tc.function?.name || tc.name || 'tool';
         const toolCallId = tc.id || crypto.randomUUID();
         const args = normalizeArgs(tc.function?.arguments ?? tc.arguments);
-        parts.push({ type: 'tool-call', toolCallId, toolName, input: args });
+        parts.push({
+          type: 'tool-call',
+          toolCallId,
+          toolName,
+          input: args,
+          ...(tc.providerOptions ? { providerOptions: tc.providerOptions } : {}),
+        });
         pending.push({ id: toolCallId, name: toolName });
       }
       out.push({ role: 'assistant', content: parts });
@@ -147,12 +168,16 @@ function toModelMessages(messages) {
   return out;
 }
 
-// AI SDK LanguageModelUsage -> Hive stats shape used by the chat UI.
+// AI SDK LanguageModelUsage -> Hive stats shape used by the chat UI and telemetry.
 function mapUsage(usage) {
   if (!usage) return null;
   return {
     input_tokens: usage.inputTokens ?? null,
     output_tokens: usage.outputTokens ?? null,
+    cached_input_tokens: usage.cachedInputTokens ?? usage.inputTokenDetails?.cacheReadTokens ?? null,
+    cache_write_tokens: usage.inputTokenDetails?.cacheWriteTokens ?? null,
+    reasoning_tokens: usage.reasoningTokens ?? usage.outputTokenDetails?.reasoningTokens ?? null,
+    total_tokens: usage.totalTokens ?? null,
     // tps isn't provided by the SDK uniformly; left null (UI handles missing).
     tps: null,
   };

@@ -5,7 +5,6 @@
 const { execFile } = require('child_process');
 const config = require('./config');
 const providers = require('./providers');
-const gatewayHealth = require('./gatewayHealth');
 const sandbox = require('./sandbox');
 const { getOllamaUrl, ollamaApiUrl } = require('./ollamaUrl');
 
@@ -52,10 +51,6 @@ async function getSetupStatus(overrides = {}) {
     tool: probeTool,
     githubToken: () => config.githubToken(),
     keyFor: (p) => providers.keyFor(p),
-    gateway: () => ({
-      configured: providers.gatewayConfig().enabled,
-      ...gatewayHealth.getGatewayStatus(),
-    }),
     ...overrides,
   };
 
@@ -86,7 +81,6 @@ async function getSetupStatus(overrides = {}) {
       openai: !!(await guard(() => probes.keyFor('openai'), '')),
       gemini: !!(await guard(() => probes.keyFor('gemini'), '')),
     },
-    gateway: await guard(probes.gateway, { configured: false, reachable: null }),
   };
 }
 

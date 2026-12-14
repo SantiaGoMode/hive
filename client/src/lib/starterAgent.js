@@ -35,14 +35,12 @@ export function starterAgentDefaults(modelId) {
 }
 
 // Pick the best model for a starter agent from the grouped /api/models payload.
-// Local-first: installed Ollama models, then gateway aliases, then cloud models
-// with a live key. Curated "fallback" suggestions (no key set) are not usable.
+// Local-first: installed Ollama models, then cloud models with a live key.
+// Curated "fallback" suggestions (no key set) are not usable.
 export function pickStarterModel(grouped) {
   if (!grouped || typeof grouped !== 'object' || Array.isArray(grouped)) return null;
   const ollama = grouped.ollama || [];
   if (ollama.length > 0) return ollama[0].id;
-  const gateway = grouped.gateway || [];
-  if (gateway.length > 0) return gateway[0].id;
   for (const prov of ['anthropic', 'openai', 'gemini']) {
     const live = (grouped[prov] || []).filter(m => m.source === 'live');
     if (live.length > 0) return live[0].id;

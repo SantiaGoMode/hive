@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Search, MessageSquare, Clock, Upload, Download, ChevronRight, Zap,
-  RefreshCw, Wifi, WifiOff, Activity, Server, CalendarDays, Bot, AlertTriangle,
+  RefreshCw, Wifi, WifiOff, Server, CalendarDays, Bot, AlertTriangle,
   CheckCircle, XCircle, Square, Loader2, Settings, Gauge,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -25,10 +25,6 @@ const STARTER_MODELS = [
   { name: 'mistral:7b', label: 'Mistral 7B', desc: 'Balanced · 4.1 GB · Strong reasoning' },
   { name: 'qwen3.5:latest', label: 'Qwen 3.5', desc: 'Advanced · 6.6 GB · Tool calling + thinking' },
 ];
-
-const fmtCurrency = (value) => (
-  typeof value === 'number' ? `$${value.toFixed(value >= 1 ? 2 : 4)}` : 'n/a'
-);
 
 function statusTone(ok, warn = false) {
   if (ok) return 'border-green-500/30 bg-green-500/10 text-green-300';
@@ -94,15 +90,12 @@ function OperationalHealthPanel({ models }) {
   };
 
   const ollama = metrics?.ollama;
-  const gateway = metrics?.gateway;
   const installedOllama = Array.isArray(models?.ollama) ? models.ollama : [];
   const loaded = Array.isArray(ollama?.loaded_model_details) ? ollama.loaded_model_details : [];
   const logs = (metrics?.recent_logs || []).filter(l => l.level === 'warn' || l.level === 'error').slice(-5).reverse();
   const lifecycleEntries = Object.values(metrics?.scheduler_lifecycle || {});
   const schedulerErrors = lifecycleEntries.filter(s => s?.last_error || s?.status_error);
   const schedulerRunning = lifecycleEntries.some(s => s.running);
-  const gatewayOk = !!gateway?.enabled && gateway.reachable === true;
-  const gatewayWarn = !gateway?.enabled || gateway.reachable == null;
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 flex flex-col gap-4">
@@ -112,7 +105,7 @@ function OperationalHealthPanel({ models }) {
             <Gauge size={15} className="text-blue-400" />
             <h2 className="text-sm font-semibold text-gray-200">Workflow Health</h2>
           </div>
-          <p className="text-xs text-gray-500 mt-1">Operational status for local models, schedulers, colonies, and gateway usage.</p>
+          <p className="text-xs text-gray-500 mt-1">Operational status for local models, schedulers, and colonies.</p>
         </div>
         <button onClick={refresh} className="p-1 text-gray-500 hover:text-gray-300 rounded transition-colors" title="Refresh workflow health">
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
@@ -125,7 +118,7 @@ function OperationalHealthPanel({ models }) {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="rounded-lg border border-gray-800 bg-gray-950/40 p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="flex items-center gap-1.5 text-xs font-medium text-gray-400"><Server size={12} /> Ollama</p>
@@ -138,22 +131,6 @@ function OperationalHealthPanel({ models }) {
               <div className="mt-3 flex flex-wrap gap-3">
                 <DashboardLink icon={<Download size={12} />} onClick={() => navigate('/models')}>Models</DashboardLink>
                 <DashboardLink icon={<Settings size={12} />} onClick={() => navigate('/settings')}>Settings</DashboardLink>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-gray-800 bg-gray-950/40 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="flex items-center gap-1.5 text-xs font-medium text-gray-400"><Activity size={12} /> Gateway</p>
-                {gateway ? (
-                  <StatusBadge ok={gatewayOk} warn={gatewayWarn || !gateway.enabled}>
-                    {!gateway.enabled ? 'Off' : gateway.reachable ? 'Ready' : gatewayWarn ? 'Checking' : 'Failed'}
-                  </StatusBadge>
-                ) : <span className="text-xs text-gray-600">Loading</span>}
-              </div>
-              <p className="mt-2 text-lg font-semibold text-gray-100">{fmtCurrency(gateway?.spend?.totals?.spend_usd)}</p>
-              <p className="text-xs text-gray-500">{gateway?.message || 'Gateway status unavailable'}</p>
-              <div className="mt-3 flex flex-wrap gap-3">
-                <DashboardLink icon={<Settings size={12} />} onClick={() => navigate('/settings')}>Provider settings</DashboardLink>
               </div>
             </div>
 

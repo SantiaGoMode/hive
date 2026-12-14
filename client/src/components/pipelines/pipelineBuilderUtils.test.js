@@ -84,7 +84,7 @@ describe('flattenModelIds', () => {
   it('normalizes grouped model responses to an id set', () => {
     expect(flattenModelIds({
       ollama: [{ name: 'llama3' }],
-      gateway: [{ id: 'gateway/hive-smart', name: 'Hive Smart' }],
-    })).toEqual(new Set(['llama3', 'gateway/hive-smart']));
+      anthropic: [{ id: 'anthropic/claude-sonnet-4-6', name: 'claude-sonnet-4-6' }],
+    })).toEqual(new Set(['llama3', 'anthropic/claude-sonnet-4-6']));
   });
 });

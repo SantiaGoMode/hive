@@ -108,7 +108,7 @@ export function StepEditor({ step, agents, mcpServers, models = {}, onChange, on
           onChange={m => onChange({ ...step, model: m || undefined })}
           groupedModels={models}
           placeholder={`— Agent default${selectedAgent?.model ? ` (${selectedAgent.model})` : ''} —`}
-          hint={<p className="text-xs text-gray-600">Run just this step on a different model — e.g. a gateway alias like <code className="text-gray-500">gateway/hive-coding</code> — without changing the agent.</p>}
+          hint={<p className="text-xs text-gray-600">Run just this step on a different model — e.g. <code className="text-gray-500">anthropic/claude-sonnet-4-6</code> — without changing the agent.</p>}
         />
 
         <div>
