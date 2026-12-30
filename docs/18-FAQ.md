@@ -1,7 +1,7 @@
 ---
 layout: guide
 title: Frequently asked questions
-description: Quick answers about privacy, Staff, agents, Colony, models, tools, platforms, data, and recovery.
+description: Quick answers about privacy, coworkers, Rooms, live thinking, models, MCP tools, platforms, and recovery.
 permalink: /docs/faq/
 section: Help
 previous_url: /docs/troubleshooting/
@@ -10,35 +10,31 @@ previous_label: Troubleshooting
 
 ## Can Hive run without a cloud account?
 
-Yes. Run Ollama locally and choose local models. Frontier cloud providers (Anthropic, OpenAI, Gemini) are completely optional.
+Yes. Run Ollama locally and choose local models. Frontier cloud providers (Anthropic, OpenAI, Gemini) are completely optional and require no LiteLLM or proxy layer.
 
 ## Where does Hive store data?
 
-Under `~/.hive` by default, or the directory set by `HIVE_HOME`. The SQLite database defaults to `~/.hive/hive.db`.
+Under `~/.hive` by default, or the directory set by `HIVE_HOME`. The SQLite database defaults to `~/.hive/hive.db` (`0600`).
 
-## What is the difference between Staff and agents?
+## How do Coworkers and Rooms work together?
 
-A Staff profile is a durable specialist identity: role, personality, prompt, skills, tools, memory, model preference, and performance history. An agent is a runtime worker you chat with or execute. A Staff profile can create or synchronize an agent and can be selected for Colony roles.
+Every **Coworker** has a persistent Workday-style **Profile** (role, personality, model, tools, `MEMORY.md`, and live scorecard) plus 1-on-1 DM threads. **Rooms** (`#engineering`, `#research`) let you bring multiple coworkers into one shared group chat with `@mention` autocomplete, file & image attachments, and loop-safe organic coworker handoffs.
 
-## What is the difference between Colony and a pipeline?
+## Can different coworkers use different models?
 
-A Colony coordinates role-based specialists through a recipe, shared blackboard, and explicit handoffs. A pipeline passes outputs through a predetermined sequence or parallel graph. Use Colony when judgment and role ownership matter; use a pipeline when the processing path is repeatable.
+Yes. Each coworker has their own assigned model — you can mix a local Ollama model (e.g. `gemma4` or `qwen3:8b`) for one coworker with `anthropic/claude-sonnet-4-6` or `openai/gpt-5` for another, even inside the same Room.
 
-## Can I create custom Staff members?
+## How do I see what a reasoning model is thinking?
 
-Yes. Custom profiles can represent any ongoing role. Recipe-backed preset profiles are seeded automatically and cannot be deleted, but their prompts and tools can be customized or reset.
-
-## Can different Staff members use different models?
-
-Yes. Each profile can have a preferred model. A Colony launch model plan may override that preference for a specific run.
+Click the **Thinking** pill in any Chat or Room composer (automatically enabled for reasoning-capable models). Hive streams live reasoning tokens, elapsed time, and active tool calls in a collapsible drawer while you wait.
 
 ## Does Hive support OpenAI, Anthropic, and Gemini?
 
-Yes, natively using your own API keys (with Anthropic prompt caching/extended thinking, OpenAI reasoning models, and Gemini thinkingConfig). Hive also runs completely offline with Ollama.
+Yes, natively using your own API keys in **Settings → Models & Providers** (with Anthropic prompt caching/extended thinking, OpenAI reasoning models, and Gemini `thinkingConfig`). Hive also runs completely offline with Ollama.
 
 ## Does Hive support MCP?
 
-Yes. Connect stdio or HTTP MCP servers and assign them explicitly to agents or Staff profiles.
+Yes. Connect stdio or Streamable HTTP MCP servers in **Skills & MCP** and enable them per coworker in their Profile settings.
 
 ## Do sandboxed agents have internet access?
 
@@ -62,4 +58,4 @@ Hive creates protected online SQLite backups under `~/.hive/backups` every 24 ho
 
 ## How do I report a problem without leaking private data?
 
-Download the redacted report from **Settings → Advanced → Maintenance actions**. It omits prompts, stored rows, paths, URLs, headers, and credentials.
+Download the redacted report from **Settings → General → System & Maintenance → Maintenance actions**. It omits prompts, stored rows, paths, URLs, headers, and credentials.

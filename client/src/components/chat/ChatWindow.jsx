@@ -1,5 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Send, Square, Copy, Check, ChevronDown, ChevronUp, Wrench, CheckCircle, XCircle, Loader, Paperclip, X, Image, FileText, Zap, AlertTriangle } from 'lucide-react';
+import {
+  Send, Square, Copy, Check, ChevronDown, ChevronUp, Wrench, CheckCircle,
+  XCircle, Loader, Paperclip, X, Image, FileText, Zap, AlertTriangle, Brain,
+  Sparkles,
+} from 'lucide-react';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { Button } from '../ui/Button';
 import { AgentAvatar } from '../agents/AgentAvatar';
@@ -9,6 +13,44 @@ import { chatSendState } from '../../lib/frontendRegression';
 import { toast } from '../../stores/toastStore';
 import { downloadAuthenticated } from '../../lib/api';
 import { useAuthenticatedUrl } from '../../hooks/useAuthenticatedUrl';
+
+// Heuristic for models that natively emit live reasoning/thinking tokens so
+// the chat Thinking toggle can default ON for them without editing the agent.
+function isReasoningCapableModel(modelId = '') {
+  return /qwen3|qwq|deepseek-r1|phi4-reasoning|gemma4|gpt-oss|magistral|cogito|claude-(?:sonnet-4|opus-4|3-7)|^openai\/(?:o\d|gpt-5|codex)|gemini-(?:2\.5|3)/i.test(String(modelId || ''));
+}
+
+function formatElapsed(ms) {
+  const sec = Math.max(0, ms) / 1000;
+  return sec < 10 ? `${sec.toFixed(1)}s` : `${Math.round(sec)}s`;
+}
+
+function shortModelName(modelId = '') {
+  const s = String(modelId || '').trim();
+  const slash = s.indexOf('/');
+  return slash > 0 ? s.slice(slash + 1) : s;
+}
+
+function buildStarterPrompts(agent) {
+  const tools = Array.isArray(agent.tools) ? agent.tools : [];
+  const prompts = [];
+  if (tools.includes('sandbox')) {
+    prompts.push('Inspect the workspace files and summarize the current state');
+  }
+  if (tools.includes('web_search')) {
+    prompts.push('Research the latest best practices on a topic and cite primary sources');
+  }
+  if (tools.includes('memory')) {
+    prompts.push('Review what you remember so far and suggest what we should tackle next');
+  }
+  if (prompts.length < 3) {
+    prompts.push(`Introduce how you work as ${agent.persona_role || 'my coworker'} and what you need from me`);
+  }
+  if (prompts.length < 3) {
+    prompts.push('Break down a complex goal into clear milestones and risks');
+  }
+  return prompts.slice(0, 3);
+}
 
 // A media-producing tool (generate_image/generate_speech) returns { url, mime }.
 // Only treat same-origin artifact URLs as media. The component fetches them
@@ -26,31 +68,26 @@ function CopyButton({ text }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
+      type="button"
       onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
-      className="opacity-0 group-hover:opacity-100 p-1 text-gray-500 hover:text-gray-300 rounded transition-opacity"
+      title="Copy message"
+      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-gray-500 hover:text-gray-200 rounded transition-opacity"
     >
       {copied ? <Check size={12} /> : <Copy size={12} />}
     </button>
   );
 }
 
-// ── Tool call card (for completed messages) ───────────────────────────────────
-// Parse a possibly-namespaced MCP tool name: 'serverId__toolName' → { displayName, mcpServer }
-// For built-in tools the name is plain, e.g. 'web_search'.
-// Parse a possibly-namespaced MCP tool name: 'serverId__toolName' → { displayName, mcpServer }
-// For built-in tools the name is plain, e.g. 'web_search'.
+// ── Tool call helpers ─────────────────────────────────────────────────────────
 function parseMcpToolName(name, serverName) {
   if (serverName) return { displayName: name.includes('__') ? name.split('__').slice(1).join('__') : name, mcpServer: serverName };
   if (name.includes('__')) {
     const idx = name.indexOf('__');
-    return { displayName: name.slice(idx + 2), mcpServer: null }; // server name unknown in history
+    return { displayName: name.slice(idx + 2), mcpServer: null };
   }
   return { displayName: name, mcpServer: null };
 }
 
-// Render a tool result readably:
-// - If { result: string }, show the string directly (preserves newlines, avoids \n escapes)
-// - Otherwise pretty-print as JSON
 function formatToolResult(result) {
   if (result && typeof result === 'object' && typeof result.result === 'string') {
     return result.result;
@@ -65,36 +102,41 @@ function ToolCallCard({ name, args, result, serverName }) {
   const media = mediaSrc(result);
   const mediaUrl = useAuthenticatedUrl(media?.url);
   return (
-    <div className="border border-gray-700 rounded-lg overflow-hidden text-xs mt-2">
+    <div className="border border-[var(--hive-border)] rounded-xl overflow-hidden text-xs mt-1.5 bg-[var(--hive-surface)]">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-3 py-2 bg-gray-800/60 hover:bg-gray-800 text-gray-400"
+        className="w-full flex items-center justify-between px-3 py-2 hover:bg-[var(--hive-surface-hover)] text-gray-400 transition-colors"
       >
         <div className="flex items-center gap-2 min-w-0">
-          {hasError ? <XCircle size={12} className="text-red-400 flex-shrink-0" /> : <CheckCircle size={12} className="text-green-400 flex-shrink-0" />}
+          {hasError ? <XCircle size={12} className="text-red-400 flex-shrink-0" /> : <CheckCircle size={12} className="text-emerald-400 flex-shrink-0" />}
           {mcpServer && (
-            <span className="text-purple-400 bg-purple-500/10 border border-purple-500/20 rounded px-1.5 py-0.5 text-xs font-medium flex-shrink-0">{mcpServer}</span>
+            <span className="text-purple-400 bg-purple-500/10 border border-purple-500/20 rounded px-1.5 py-0.5 text-[11px] font-medium flex-shrink-0">{mcpServer}</span>
           )}
-          <span className="font-mono truncate">{displayName}</span>
+          <span className="font-mono text-gray-300 truncate">{displayName}</span>
         </div>
         {open ? <ChevronUp size={12} className="flex-shrink-0" /> : <ChevronDown size={12} className="flex-shrink-0" />}
       </button>
-      {/* Generated media renders inline (always visible), with a download link. */}
       {media && (
-        <div className="bg-gray-900 px-3 py-2 border-t border-gray-800">
+        <div className="bg-[var(--hive-bg)] px-3 py-2 border-t border-[var(--hive-border)]">
           {media.mime.startsWith('image/') ? (
-            <img src={mediaUrl} alt={result.artifact || 'generated image'} className="max-w-full rounded" />
+            <img src={mediaUrl} alt={result.artifact || 'generated image'} className="max-w-full rounded-lg" />
           ) : media.mime.startsWith('audio/') ? (
             <audio controls src={mediaUrl} className="w-full" />
           ) : (
-            <video controls src={mediaUrl} className="max-w-full rounded" />
+            <video controls src={mediaUrl} className="max-w-full rounded-lg" />
           )}
-          <button type="button" onClick={() => downloadAuthenticated(`${result.url}?download=1`, result.artifact)}
-             className="mt-1 inline-block text-blue-300 hover:underline">Download {result.artifact}</button>
+          <button
+            type="button"
+            onClick={() => downloadAuthenticated(`${result.url}?download=1`, result.artifact)}
+            className="mt-1 inline-block text-blue-300 hover:underline"
+          >
+            Download {result.artifact}
+          </button>
         </div>
       )}
       {open && (
-        <div className="bg-gray-900 px-3 py-2 space-y-2">
+        <div className="bg-[var(--hive-bg)] px-3 py-2.5 space-y-2 border-t border-[var(--hive-border)]">
           {args && Object.keys(args).length > 0 && (
             <div>
               <p className="text-gray-500 mb-1">Arguments</p>
@@ -119,12 +161,14 @@ function ActiveToolCall({ name, args, result, status, subAgent, serverName }) {
   const { displayName, mcpServer } = parseMcpToolName(name, serverName);
   return (
     <div className={cn(
-      'flex items-start gap-2 px-3 py-2 rounded-lg border text-xs mt-1',
-      subAgent ? 'bg-purple-500/5 border-purple-700/40 ml-4' : 'bg-gray-800/40 border-gray-700/50'
+      'flex items-start gap-2 px-3 py-2 rounded-xl border text-xs mt-1',
+      subAgent
+        ? 'bg-purple-500/[0.06] border-purple-500/25 ml-4'
+        : 'bg-[var(--hive-surface)] border-[var(--hive-border)]',
     )}>
       <div className="mt-0.5 flex-shrink-0">
         {status === 'pending' && <Loader size={12} className="text-blue-400 animate-spin" />}
-        {status === 'done'    && <CheckCircle size={12} className="text-green-400" />}
+        {status === 'done'    && <CheckCircle size={12} className="text-emerald-400" />}
         {status === 'error'   && <XCircle size={12} className="text-red-400" />}
       </div>
       <div className="flex-1 min-w-0">
@@ -141,102 +185,221 @@ function ActiveToolCall({ name, args, result, status, subAgent, serverName }) {
             {args?.agent_id && <span className="text-gray-500">→ {args.agent_id}</span>}
           </span>
           {result && (
-            <button onClick={() => setOpen(!open)} className="text-gray-500 hover:text-gray-300 flex-shrink-0">
+            <button type="button" onClick={() => setOpen(!open)} className="text-gray-500 hover:text-gray-300 flex-shrink-0">
               {open ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
             </button>
           )}
         </div>
         {open && result && (
-          <pre className="mt-1 text-gray-400 font-mono overflow-auto max-h-32 whitespace-pre-wrap break-words">{formatToolResult(result)}</pre>
+          <pre className="mt-1.5 text-gray-400 font-mono overflow-auto max-h-32 whitespace-pre-wrap break-words">{formatToolResult(result)}</pre>
         )}
       </div>
     </div>
   );
 }
 
-// ── Message bubble ────────────────────────────────────────────────────────────
+// ── Message row (editorial flat assistant responses + sleek user pills) ───────
 function MessageBubble({ msg, agentName, agentColor }) {
   const isUser = msg.role === 'user';
 
-  // If there's no text but there are tool events, render tool events inline
-  // without a bubble wrapper — avoids an empty "(no content)" shell.
-  if (!isUser && !msg.content && msg.toolEvents?.length) {
+  if (isUser) {
     return (
-      <div className="group flex gap-3">
-        <AgentAvatar name={agentName} color={agentColor} size={32} />
-        <div className="flex-1 flex flex-col gap-1 max-w-[80%]">
-          {msg.toolEvents.map((te, i) => (
-            <ToolCallCard key={i} name={te.name} args={te.args} result={te.result} serverName={te.serverName} />
-          ))}
-          {msg.truncated && (
-            <div className="text-xs text-amber-500/80 flex items-center gap-1 px-1 mt-0.5">
-              <span>⚠</span> Response cut off — increase Max Tokens in agent settings
-            </div>
+      <div className="group flex justify-end">
+        <div className="max-w-[80%] flex flex-col items-end gap-1">
+          <div className="rounded-2xl rounded-br-sm px-4 py-2.5 text-sm bg-[var(--hive-surface)] border border-[var(--hive-border-strong)] text-gray-100 leading-relaxed">
+            <p className="whitespace-pre-wrap">{msg.content}</p>
+          </div>
+          {msg.timestamp && (
+            <span className="text-[11px] text-gray-600 opacity-0 group-hover:opacity-100 transition-opacity px-1">
+              {formatDate(msg.timestamp)}
+            </span>
           )}
-          {msg.timestamp && <span className="text-xs text-gray-600 px-1">{formatDate(msg.timestamp)}</span>}
         </div>
       </div>
     );
   }
 
+  // Tool-only assistant turn (no prose text)
+  if (!msg.content && msg.toolEvents?.length) {
+    return (
+      <div className="group flex gap-3 items-start">
+        <div className="mt-0.5 flex-shrink-0">
+          <AgentAvatar name={agentName} color={agentColor} size={28} />
+        </div>
+        <div className="flex-1 min-w-0 flex flex-col gap-1">
+          {msg.toolEvents.map((te, i) => (
+            <ToolCallCard key={i} name={te.name} args={te.args} result={te.result} serverName={te.serverName} />
+          ))}
+          {msg.truncated && (
+            <div className="text-xs text-amber-500/80 flex items-center gap-1 mt-0.5">
+              <span>⚠</span> Response cut off — increase Max Tokens in agent settings
+            </div>
+          )}
+          {msg.timestamp && <span className="text-[11px] text-gray-600 mt-0.5">{formatDate(msg.timestamp)}</span>}
+        </div>
+      </div>
+    );
+  }
+
+  // Editorial flat assistant response directly on the canvas
   return (
-    <div className={cn('group flex gap-3', isUser && 'flex-row-reverse')}>
-      {!isUser && <AgentAvatar name={agentName} color={agentColor} size={32} />}
-      {isUser && (
-        <div className="w-8 h-8 rounded-lg bg-gray-700 flex items-center justify-center text-xs font-semibold flex-shrink-0 mt-0.5">U</div>
-      )}
-      <div className={cn('max-w-[80%] flex flex-col gap-1', isUser && 'items-end')}>
+    <div className="group flex gap-3 items-start">
+      <div className="mt-0.5 flex-shrink-0">
+        <AgentAvatar name={agentName} color={agentColor} size={28} />
+      </div>
+      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-gray-300">{agentName}</span>
+          {msg.timestamp && <span className="text-[11px] text-gray-600">{formatDate(msg.timestamp)}</span>}
+          <CopyButton text={msg.content || ''} />
+        </div>
+
         {msg.thinking && (
-          <details className="rounded-lg border border-purple-800/40 bg-purple-950/15 px-3 py-1.5 text-xs">
-            <summary className="cursor-pointer text-purple-300/90 select-none">Reasoning</summary>
-            <p className="mt-1.5 text-gray-400 italic whitespace-pre-wrap max-h-60 overflow-y-auto">{msg.thinking}</p>
+          <details className="rounded-xl border border-purple-500/25 bg-purple-500/[0.06] px-3 py-2 text-xs">
+            <summary className="cursor-pointer text-purple-300/90 select-none flex items-center gap-1.5 list-none">
+              <Brain size={12} className="text-purple-400 flex-shrink-0" />
+              <span>Reasoning</span>
+              {msg.thinkingDurationMs ? (
+                <span className="text-purple-300/60 font-mono text-[11px]">· {formatElapsed(msg.thinkingDurationMs)}</span>
+              ) : null}
+            </summary>
+            <p className="mt-2 border-l-2 border-purple-500/30 pl-2.5 text-gray-300/85 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto">
+              {msg.thinking}
+            </p>
           </details>
         )}
+
         {msg.content && (
-          <div className={cn(
-            'rounded-2xl px-4 py-2.5 text-sm',
-            isUser ? 'bg-blue-600 text-white rounded-tr-sm' : 'bg-gray-800 text-gray-100 rounded-tl-sm',
-          )}>
-            {isUser ? (
-              <p className="whitespace-pre-wrap">{msg.content}</p>
-            ) : (
-              <MarkdownContent>{msg.content}</MarkdownContent>
-            )}
+          <div className="text-[14.5px] text-gray-100 leading-relaxed">
+            <MarkdownContent>{msg.content}</MarkdownContent>
           </div>
         )}
 
-        {/* Truncation warning */}
         {msg.truncated && (
-          <div className="text-xs text-amber-500/80 flex items-center gap-1 px-1 mt-0.5">
+          <div className="text-xs text-amber-500/80 flex items-center gap-1 mt-0.5">
             <span>⚠</span> Response cut off — increase Max Tokens in agent settings
           </div>
         )}
 
-        {/* Tool calls attached to this message */}
         {msg.toolEvents?.map((te, i) => (
           <ToolCallCard key={i} name={te.name} args={te.args} result={te.result} serverName={te.serverName} />
         ))}
-
-        <div className="flex items-center gap-1 px-1">
-          {msg.timestamp && <span className="text-xs text-gray-600">{formatDate(msg.timestamp)}</span>}
-          {!isUser && <CopyButton text={msg.content || ''} />}
-        </div>
       </div>
     </div>
   );
 }
 
-// ── Thinking indicator ────────────────────────────────────────────────────────
-function ThinkingIndicator({ agentName, agentColor }) {
+// ── Live thinking & activity drawer ───────────────────────────────────────────
+function LiveThinkingPanel({
+  agentName,
+  agentColor,
+  model,
+  thinking,
+  hasAnswer,
+  elapsedMs,
+  thinkingDurationMs,
+  liveTools,
+  compactedInfo,
+  thinkingEnabled,
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const [tall, setTall] = useState(false);
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    if (expanded && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [thinking, expanded]);
+
+  const pendingTool = [...(liveTools || [])].reverse().find(t => t.status === 'pending');
+  const lastFinishedTool = !pendingTool && liveTools?.length ? liveTools[liveTools.length - 1] : null;
+  const activeThinking = !hasAnswer;
+
+  let statusLabel;
+  if (hasAnswer) {
+    statusLabel = thinkingDurationMs
+      ? `Thought for ${formatElapsed(thinkingDurationMs)}`
+      : 'Reasoning';
+  } else if (pendingTool) {
+    const { displayName } = parseMcpToolName(pendingTool.name, pendingTool.serverName);
+    statusLabel = `Running ${displayName}…`;
+  } else if (thinking) {
+    statusLabel = 'Thinking…';
+  } else if (lastFinishedTool) {
+    const { displayName } = parseMcpToolName(lastFinishedTool.name, lastFinishedTool.serverName);
+    statusLabel = `Analyzing ${displayName} result…`;
+  } else if (thinkingEnabled) {
+    statusLabel = model ? `Thinking with ${shortModelName(model)}…` : 'Thinking…';
+  } else {
+    statusLabel = model ? `Waiting for ${shortModelName(model)}…` : 'Working…';
+  }
+
   return (
-    <div className="flex gap-3">
-      <AgentAvatar name={agentName} color={agentColor} size={32} />
-      <div className="bg-gray-800 rounded-2xl rounded-tl-sm px-4 py-3">
-        <div className="flex gap-1.5 items-center">
-          {[0, 1, 2].map(i => (
-            <div key={i} className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: `${i * 150}ms` }} />
-          ))}
+    <div className="flex gap-3 items-start">
+      <div className="mt-0.5 flex-shrink-0">
+        <AgentAvatar name={agentName} color={agentColor} size={28} />
+      </div>
+      <div className="flex-1 min-w-0 rounded-xl border border-purple-500/25 bg-purple-500/[0.06] overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2">
+          <button
+            type="button"
+            onClick={() => thinking && setExpanded(v => !v)}
+            className={cn('flex items-center gap-2 text-xs font-medium min-w-0', thinking ? 'cursor-pointer' : 'cursor-default')}
+          >
+            {pendingTool ? (
+              <Loader size={13} className="text-blue-400 animate-spin flex-shrink-0" />
+            ) : (
+              <Brain size={13} className={cn('text-purple-400 flex-shrink-0', activeThinking && 'animate-pulse')} />
+            )}
+            <span className="text-purple-200 truncate">{statusLabel}</span>
+            {activeThinking && (
+              <span className="text-[11px] font-mono text-purple-300/70 flex-shrink-0">
+                {formatElapsed(elapsedMs)}
+              </span>
+            )}
+            {compactedInfo && (
+              <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 flex-shrink-0">
+                Context compacted
+              </span>
+            )}
+          </button>
+          {thinking && (
+            <div className="flex items-center gap-1 flex-shrink-0">
+              {expanded && thinking.length > 400 && (
+                <button
+                  type="button"
+                  onClick={() => setTall(v => !v)}
+                  className="text-[11px] text-purple-300/70 hover:text-purple-200 px-1.5 py-0.5 rounded hover:bg-purple-900/30 transition-colors"
+                >
+                  {tall ? 'Compact' : 'Expand'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setExpanded(v => !v)}
+                aria-label={expanded ? 'Collapse reasoning' : 'Expand reasoning'}
+                className="p-0.5 text-purple-300/70 hover:text-purple-200 rounded hover:bg-purple-900/30 transition-colors"
+              >
+                {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            </div>
+          )}
         </div>
+        {thinking && expanded && (
+          <div
+            ref={scrollRef}
+            className={cn(
+              'px-3.5 pb-3 pt-1.5 border-t border-purple-500/15 overflow-y-auto transition-all',
+              tall ? 'max-h-[30rem]' : 'max-h-64',
+            )}
+          >
+            <p className="border-l-2 border-purple-500/40 pl-2.5 text-xs text-gray-300/90 leading-relaxed whitespace-pre-wrap">
+              {thinking}
+              {activeThinking && <span className="inline-block w-1.5 h-3.5 ml-0.5 align-middle bg-purple-400/80 animate-pulse" />}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -260,7 +423,6 @@ async function readFileAsAttachment(file) {
   });
 }
 
-// Build the content array (or plain string) to send to the server for a message with attachments
 function buildMessageContent(text, attachments) {
   if (!attachments.length) return text;
   const parts = [];
@@ -275,7 +437,15 @@ function buildMessageContent(text, attachments) {
   return parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts;
 }
 
-export function ChatWindow({ agent, initialMessages, initialSessionId, onSessionSaved, onMessagesChange }) {
+export function ChatWindow({
+  agent,
+  initialMessages,
+  initialSessionId,
+  initialPrompt,
+  onInitialPromptConsumed,
+  onSessionSaved,
+  onMessagesChange,
+}) {
   const [messages, setMessages]           = useState(initialMessages || []);
   const [input, setInput]                 = useState('');
   const [phase, setPhase]                 = useState('idle');
@@ -285,13 +455,19 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
   const [sessionId, setSessionId]         = useState(initialSessionId || null);
   const [attachments, setAttachments]     = useState([]);
   const [dragOver, setDragOver]           = useState(false);
-  const [stats, setStats]                 = useState(null);   // { tps, output_tokens, input_tokens }
+  const [stats, setStats]                 = useState(null);
   const [ollamaDown, setOllamaDown]       = useState(false);
   const [sessionSaveError, setSessionSaveError] = useState(null);
+  const [showThinking, setShowThinking]   = useState(() => Boolean(agent.reasoning) || isReasoningCapableModel(agent.model));
+  const [elapsedMs, setElapsedMs]         = useState(0);
+  const [thinkingDurationMs, setThinkingDurationMs] = useState(null);
+  const [compactedInfo, setCompactedInfo] = useState(null);
 
   const bottomRef  = useRef(null);
   const inputRef   = useRef(null);
   const fileInputRef = useRef(null);
+  const turnStartRef = useRef(null);
+  const consumedInitialRef = useRef(null);
   const onMessagesChangeRef = useRef(onMessagesChange);
   const { connect, disconnect, wsRef } = useWebSocket(agent.id);
 
@@ -306,9 +482,21 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
     setLiveTools([]);
     setPhase('idle');
     setSessionSaveError(null);
-  }, [agent.id, initialMessages, initialSessionId]);
+    setElapsedMs(0);
+    setThinkingDurationMs(null);
+    setCompactedInfo(null);
+    setShowThinking(Boolean(agent.reasoning) || isReasoningCapableModel(agent.model));
+  }, [agent.id, agent.model, agent.reasoning, initialMessages, initialSessionId]);
 
-  // Accumulated tool events ref so async handlers can read latest
+  useEffect(() => {
+    if (phase === 'idle') return undefined;
+    if (!turnStartRef.current) turnStartRef.current = Date.now();
+    const timer = setInterval(() => {
+      if (turnStartRef.current) setElapsedMs(Date.now() - turnStartRef.current);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [phase]);
+
   const liveToolsRef = useRef([]);
 
   useEffect(() => {
@@ -317,25 +505,30 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, streamingText, liveTools]);
+  }, [messages, streamingText, streamingThinking, liveTools]);
 
   useEffect(() => {
     onMessagesChangeRef.current?.(messages);
   }, [messages]);
 
-  const commitStreamingText = useCallback((text, tools, truncated = false, thinking = '') => {
+  const commitStreamingText = useCallback((text, tools, truncated = false, thinking = '', durationMs = null) => {
     if (!text && !tools?.length) return;
     setMessages(prev => [...prev, {
       role: 'assistant',
       content: text,
       toolEvents: tools?.length ? [...tools] : undefined,
       ...(thinking ? { thinking } : {}),
+      ...(thinking && durationMs ? { thinkingDurationMs: durationMs } : {}),
       truncated,
       timestamp: Date.now(),
     }]);
     setStreamingText('');
     setStreamingThinking('');
     setLiveTools([]);
+    setElapsedMs(0);
+    setThinkingDurationMs(null);
+    setCompactedInfo(null);
+    turnStartRef.current = null;
     liveToolsRef.current = [];
   }, []);
 
@@ -361,36 +554,40 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
     addFiles(Array.from(e.dataTransfer.files || []));
   }, [addFiles]);
 
-  const handleSend = useCallback(() => {
-    if (!chatSendState({ input, attachments, agent, isActive: phase !== 'idle' }).canSend) return;
+  const sendPrompt = useCallback((rawText, promptAttachments = []) => {
+    if (!chatSendState({ input: rawText, attachments: promptAttachments, agent, isActive: phase !== 'idle' }).canSend) {
+      return;
+    }
 
-    const content = buildMessageContent(input.trim(), attachments);
-    // For display: always show text. For images show a placeholder.
-    const displayContent = input.trim() || attachments.map(a => `[${a.name}]`).join(' ');
+    const trimmed = rawText.trim();
+    const content = buildMessageContent(trimmed, promptAttachments);
+    const displayContent = trimmed || promptAttachments.map(a => `[${a.name}]`).join(' ');
     const userMsg = { role: 'user', content: displayContent, timestamp: Date.now() };
     const history = [...messages, userMsg];
     setMessages(history);
     setInput('');
+    if (inputRef.current) inputRef.current.style.height = 'auto';
     setAttachments([]);
     setPhase('streaming');
     setStreamingText('');
+    setStreamingThinking('');
     setLiveTools([]);
     setStats(null);
     setSessionSaveError(null);
+    setElapsedMs(0);
+    setThinkingDurationMs(null);
+    setCompactedInfo(null);
+    turnStartRef.current = Date.now();
     liveToolsRef.current = [];
 
     let currentText = '';
     let currentTools = [];
     let currentThinking = '';
-    // Text accumulated across all partial rounds (before tool calls).
-    // We DON'T commit at done_partial — instead we keep showing it in the
-    // streaming bubble during tool execution and fold it into the final commit.
+    let capturedThinkingMs = null;
     let priorText = '';
 
     const ws = connect();
 
-    // Build wire-format messages: use actual content (may be array for multimodal)
-    // for the last user message, plain strings for history.
     const wireMessages = [
       ...history.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
       { role: 'user', content },
@@ -400,18 +597,17 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
       model: agent.model,
       messages: wireMessages,
       sessionId: sessionId || undefined,
+      reasoning: showThinking,
     });
-    // connect() may return an already-open socket; onopen won't fire then.
     if (ws.readyState === WebSocket.OPEN) ws.send(startFrame);
     else ws.onopen = () => ws.send(startFrame);
 
-    // Set when the stream reaches a terminal frame (done/stopped/error) so an
-    // onclose after normal completion doesn't double-finalize.
     let finished = false;
     const finalize = () => {
       finished = true;
       const finalText = [priorText, currentText].filter(Boolean).join('\n\n');
-      commitStreamingText(finalText, currentTools, false, currentThinking);
+      const finalThinkingMs = capturedThinkingMs ?? (turnStartRef.current ? Date.now() - turnStartRef.current : null);
+      commitStreamingText(finalText, currentTools, false, currentThinking, finalThinkingMs);
       setPhase('idle');
       disconnect();
     };
@@ -421,36 +617,31 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
       try {
         data = JSON.parse(e.data);
       } catch {
-        // One malformed frame must not wedge the stream state machine.
         return;
       }
 
       if (data.type === 'chunk') {
-        // Reasoning deltas stream on the same channel with kind:'thinking' —
-        // they must not be mixed into the answer text.
         if (data.kind === 'thinking') {
           currentThinking += data.content;
           setStreamingThinking(currentThinking);
           setPhase('streaming');
           return;
         }
+        if (capturedThinkingMs == null && turnStartRef.current) {
+          capturedThinkingMs = Date.now() - turnStartRef.current;
+          setThinkingDurationMs(capturedThinkingMs);
+        }
         currentText += data.content;
-        // Show prior text + current round text together so the bubble never blanks out
         const display = priorText ? priorText + '\n\n' + currentText : currentText;
         setStreamingText(display);
         setPhase('streaming');
 
       } else if (data.type === 'done_partial') {
-        // Model is calling a tool. Save any text from this round into priorText
-        // so it stays visible in the streaming bubble during tool execution.
-        // Do NOT commit to messages yet — we fold everything into the final done commit.
         if (currentText) {
           priorText = priorText ? priorText + '\n\n' + currentText : currentText;
-          // Keep streamingText showing the accumulated prior text while tools run
           setStreamingText(priorText);
         }
         currentText = '';
-        // currentTools accumulates across rounds
         setPhase('tools');
 
       } else if (data.type === 'tool_call') {
@@ -460,9 +651,6 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
         liveToolsRef.current = currentTools;
 
       } else if (data.type === 'tool_result') {
-        // Match by call id — two parallel calls to the same tool must not both
-        // receive the first result. Fall back to the first pending name match
-        // for frames without an id.
         let matched = false;
         currentTools = liveToolsRef.current.map(t => {
           if (matched || t.status !== 'pending' || t.subAgent) return t;
@@ -484,10 +672,13 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
         currentTools = liveToolsRef.current.map(t =>
           t.name === data.name && t.status === 'pending' && t.subAgent === data.subAgent
             ? { ...t, result: data.result, status: data.result?.error ? 'error' : 'done' }
-            : t
+            : t,
         );
         setLiveTools(currentTools);
         liveToolsRef.current = currentTools;
+
+      } else if (data.type === 'context_compacted') {
+        setCompactedInfo(data);
 
       } else if (data.type === 'stats') {
         setStats({ tps: data.tps, output_tokens: data.output_tokens, input_tokens: data.input_tokens });
@@ -500,9 +691,9 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
       } else if (data.type === 'done') {
         setOllamaDown(false);
         finished = true;
-        // Combine prior-round text with final-round text into one commit
         const finalText = [priorText, currentText].filter(Boolean).join('\n\n');
-        commitStreamingText(finalText, currentTools, data.truncated, currentThinking);
+        const finalThinkingMs = capturedThinkingMs ?? (turnStartRef.current ? Date.now() - turnStartRef.current : null);
+        commitStreamingText(finalText, currentTools, data.truncated, currentThinking, finalThinkingMs);
         if (data.sessionId) {
           setSessionId(data.sessionId);
           onSessionSaved?.(data.sessionId);
@@ -529,23 +720,31 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
       finalize();
     };
 
-    // A drop without a terminal frame (server restart, network blip) must not
-    // leave the input disabled in a stuck 'streaming' phase.
     ws.onclose = () => {
       if (finished) return;
       toast.error('Connection to Hive closed unexpectedly');
       finalize();
     };
-  }, [input, attachments, messages, phase, agent, sessionId, connect, disconnect, commitStreamingText, onSessionSaved]);
+  }, [messages, phase, agent, sessionId, showThinking, connect, disconnect, commitStreamingText, onSessionSaved]);
+
+  const handleSend = useCallback(() => {
+    sendPrompt(input, attachments);
+  }, [sendPrompt, input, attachments]);
+
+  // Auto-send initialPrompt forwarded from the Home command bar (guarded against double-fire).
+  useEffect(() => {
+    if (!initialPrompt || !agent.model) return;
+    if (consumedInitialRef.current === initialPrompt) return;
+    consumedInitialRef.current = initialPrompt;
+    sendPrompt(initialPrompt, []);
+    onInitialPromptConsumed?.();
+  }, [initialPrompt, agent.model, sendPrompt, onInitialPromptConsumed]);
 
   const handleStop = useCallback(() => {
-    // Use the live socket ref — opening a fresh connection here could never
-    // carry the stop to the in-flight run.
     const ws = wsRef.current;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop' }));
   }, [wsRef]);
 
-  // Escape stops generation
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape' && phase !== 'idle') handleStop();
@@ -559,172 +758,252 @@ export function ChatWindow({ agent, initialMessages, initialSessionId, onSession
   };
 
   const isActive = phase !== 'idle';
+  const starterPrompts = buildStarterPrompts(agent);
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Message list */}
-      <div className="flex-1 overflow-y-auto px-4 py-6 flex flex-col gap-4">
-        {messages.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-4">
-            <AgentAvatar name={agent.name} color={agent.avatar_color} size={56} />
-            <div className="max-w-md">
-              <p className="text-lg font-semibold text-gray-200">{agent.name}</p>
-              {agent.persona_role && (
-                <p className="text-xs font-medium mt-0.5" style={{ color: agent.avatar_color }}>{agent.persona_role}</p>
-              )}
-              <p className="text-sm text-gray-400 mt-1.5 leading-relaxed">
-                {agent.personality || agent.description || 'Ready to chat'}
-              </p>
-              {Array.isArray(agent.skills) && agent.skills.length > 0 && (
-                <div className="flex flex-wrap justify-center gap-1.5 mt-3">
-                  {agent.skills.slice(0, 5).map(skill => (
-                    <span
-                      key={skill}
-                      className="px-2 py-0.5 text-xs rounded-full bg-teal-600/15 border border-teal-500/30 text-teal-300"
+    <div
+      className={cn('flex flex-col h-full bg-[var(--hive-bg)] transition-colors', dragOver && 'bg-blue-500/[0.03]')}
+      onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={handleDrop}
+    >
+      {/* Centered editorial message column */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+        <div className="max-w-3xl mx-auto w-full min-h-full flex flex-col gap-6">
+          {messages.length === 0 && (
+            <div className="flex-1 flex flex-col items-center justify-center py-8 gap-4 text-center px-2">
+              <AgentAvatar name={agent.name} color={agent.avatar_color} size={56} />
+              <div className="max-w-lg">
+                <p className="text-xl font-semibold text-gray-100 tracking-tight">{agent.name}</p>
+                {agent.persona_role && (
+                  <p className="text-xs font-medium mt-0.5" style={{ color: agent.avatar_color }}>
+                    {agent.persona_role}
+                  </p>
+                )}
+                <p className="text-sm text-gray-400 mt-2 leading-relaxed">
+                  {agent.personality || agent.description || 'Ready to chat'}
+                </p>
+
+                {Array.isArray(agent.skills) && agent.skills.length > 0 && (
+                  <div className="flex flex-wrap justify-center gap-1.5 mt-3.5">
+                    {agent.skills.slice(0, 5).map(skill => (
+                      <span
+                        key={skill}
+                        className="px-2.5 py-0.5 text-xs rounded-full bg-teal-600/15 border border-teal-500/30 text-teal-300"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                    {agent.skills.length > 5 && (
+                      <span className="px-2 py-0.5 text-xs rounded-full bg-[var(--hive-surface)] border border-[var(--hive-border-strong)] text-gray-400">
+                        +{agent.skills.length - 5}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {agent.tools?.length > 0 && (
+                  <p className="text-xs text-blue-400 mt-3 flex items-center justify-center gap-1.5">
+                    <Wrench size={11} /> {agent.tools.length} tool group{agent.tools.length === 1 ? '' : 's'} enabled
+                  </p>
+                )}
+              </div>
+
+              {agent.model && (
+                <div className="flex flex-wrap justify-center gap-2 max-w-xl mt-2">
+                  {starterPrompts.map(prompt => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => sendPrompt(prompt, [])}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs text-gray-300 bg-[var(--hive-surface)] border border-[var(--hive-border)] hover:border-[var(--hive-border-strong)] hover:bg-[var(--hive-surface-hover)] hover:text-gray-100 transition-colors text-left"
                     >
-                      {skill}
-                    </span>
+                      <Sparkles size={11} className="text-blue-400 flex-shrink-0" />
+                      <span>{prompt}</span>
+                    </button>
                   ))}
-                  {agent.skills.length > 5 && (
-                    <span className="px-2 py-0.5 text-xs rounded-full bg-gray-800 border border-gray-700 text-gray-400">
-                      +{agent.skills.length - 5}
-                    </span>
-                  )}
                 </div>
               )}
-              {agent.tools?.length > 0 && (
-                <p className="text-xs text-blue-400 mt-2.5 flex items-center justify-center gap-1">
-                  <Wrench size={11} /> {agent.tools.length} tool group{agent.tools.length === 1 ? '' : 's'} enabled
-                </p>
-              )}
             </div>
-            <p className="text-xs text-gray-600">Press Enter to send · Shift+Enter for newline</p>
-          </div>
-        )}
+          )}
 
-        {messages.map((msg, i) => (
-          <MessageBubble key={i} msg={msg} agentName={agent.name} agentColor={agent.avatar_color} />
-        ))}
+          {messages.map((msg, i) => (
+            <MessageBubble key={i} msg={msg} agentName={agent.name} agentColor={agent.avatar_color} />
+          ))}
 
-        {/* Live model reasoning (when the agent's reasoning toggle is on) */}
-        {(phase === 'streaming' || phase === 'tools') && streamingThinking && (
-          <div className="flex gap-3">
-            <AgentAvatar name={agent.name} color={agent.avatar_color} size={32} />
-            <div className="max-w-[80%] rounded-2xl rounded-tl-sm border border-purple-800/40 bg-purple-950/20 px-4 py-2.5">
-              <p className="text-xs font-medium text-purple-300 mb-1">Reasoning…</p>
-              <p className="text-xs text-gray-400 italic whitespace-pre-wrap max-h-40 overflow-y-auto">{streamingThinking}</p>
+          {/* Live thinking & activity drawer */}
+          {(phase === 'streaming' || phase === 'tools') && (streamingThinking || !streamingText) && (
+            <LiveThinkingPanel
+              agentName={agent.name}
+              agentColor={agent.avatar_color}
+              model={agent.model}
+              thinking={streamingThinking}
+              hasAnswer={Boolean(streamingText)}
+              elapsedMs={elapsedMs}
+              thinkingDurationMs={thinkingDurationMs}
+              liveTools={liveTools}
+              compactedInfo={compactedInfo}
+              thinkingEnabled={showThinking}
+            />
+          )}
+
+          {/* Live tool calls — stay visible across tool AND subsequent streaming rounds */}
+          {(phase === 'streaming' || phase === 'tools') && liveTools.length > 0 && (
+            <div className="flex gap-3">
+              <div className="w-7 flex-shrink-0" />
+              <div className="flex-1 flex flex-col gap-1">
+                {liveTools.map((tc, i) => (
+                  <ActiveToolCall key={i} {...tc} />
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Live streaming assistant bubble — visible during both streaming and tools phases */}
-        {(phase === 'streaming' || phase === 'tools') && !streamingText && !streamingThinking && (
-          <ThinkingIndicator agentName={agent.name} agentColor={agent.avatar_color} />
-        )}
-        {(phase === 'streaming' || phase === 'tools') && streamingText && (
-          <MessageBubble
-            msg={{ role: 'assistant', content: streamingText }}
-            agentName={agent.name}
-            agentColor={agent.avatar_color}
-          />
-        )}
+          {/* Live streaming assistant answer */}
+          {(phase === 'streaming' || phase === 'tools') && streamingText && (
+            <MessageBubble
+              msg={{ role: 'assistant', content: streamingText }}
+              agentName={agent.name}
+              agentColor={agent.avatar_color}
+            />
+          )}
 
-        {/* Live tool calls */}
-        {phase === 'tools' && liveTools.length > 0 && (
-          <div className="flex gap-3">
-            <AgentAvatar name={agent.name} color={agent.avatar_color} size={32} />
-            <div className="flex-1 flex flex-col gap-1 max-w-[80%]">
-              {liveTools.map((tc, i) => (
-                <ActiveToolCall key={i} {...tc} />
-              ))}
-            </div>
-          </div>
-        )}
-        {phase === 'tools' && liveTools.length === 0 && (
-          <ThinkingIndicator agentName={agent.name} agentColor={agent.avatar_color} />
-        )}
-
-        <div ref={bottomRef} />
+          <div ref={bottomRef} />
+        </div>
       </div>
 
-      {/* Ollama unreachable banner */}
+      {/* Warning banners (centered) */}
       {ollamaDown && (
-        <div className="flex items-center gap-2.5 px-4 py-2.5 bg-yellow-500/10 border-t border-yellow-500/30 text-yellow-400 text-xs">
-          <AlertTriangle size={13} className="flex-shrink-0" />
-          <span>Ollama is not responding. Start it with <code className="bg-yellow-500/20 px-1 rounded font-mono">ollama serve</code> then try again.</span>
-          <button onClick={() => setOllamaDown(false)} className="ml-auto text-yellow-500/60 hover:text-yellow-300"><X size={13} /></button>
+        <div className="px-4 sm:px-6 pb-2">
+          <div className="max-w-3xl mx-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 text-xs">
+            <AlertTriangle size={13} className="flex-shrink-0" />
+            <span>Ollama is not responding. Start it with <code className="bg-yellow-500/20 px-1 rounded font-mono">ollama serve</code> then try again.</span>
+            <button type="button" onClick={() => setOllamaDown(false)} className="ml-auto text-yellow-500/60 hover:text-yellow-300"><X size={13} /></button>
+          </div>
         </div>
       )}
 
       {sessionSaveError && (
-        <div className="flex items-center gap-2.5 px-4 py-2.5 bg-red-500/10 border-t border-red-500/30 text-red-300 text-xs">
-          <AlertTriangle size={13} className="flex-shrink-0" />
-          <span>{sessionSaveError}</span>
-          <button onClick={() => setSessionSaveError(null)} className="ml-auto text-red-400/70 hover:text-red-200"><X size={13} /></button>
-        </div>
-      )}
-
-      {/* Generation stats bar */}
-      {stats && !isActive && (
-        <div className="flex items-center gap-3 px-4 py-1.5 border-t border-gray-800/50 text-xs text-gray-600">
-          <Zap size={11} className="text-gray-700" />
-          <span>{stats.tps} tok/s</span>
-          {stats.input_tokens && <span>{stats.input_tokens.toLocaleString()} in</span>}
-          {stats.output_tokens && <span>{stats.output_tokens.toLocaleString()} out</span>}
-        </div>
-      )}
-
-      {/* Input bar */}
-      <div
-        className={cn('border-t border-gray-800 p-4 transition-colors', dragOver && 'bg-blue-500/5 border-blue-500/40')}
-        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-      >
-        {/* Attachment chips */}
-        {attachments.length > 0 && (
-          <div className="flex gap-2 flex-wrap mb-2">
-            {attachments.map((att, i) => (
-              <div key={i} className="flex items-center gap-1.5 bg-gray-800 border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-300">
-                {att.type === 'image' ? <Image size={11} className="text-blue-400" /> : <FileText size={11} className="text-green-400" />}
-                <span className="max-w-[120px] truncate">{att.name}</span>
-                <button onClick={() => setAttachments(prev => prev.filter((_, j) => j !== i))} className="text-gray-500 hover:text-gray-200 ml-0.5">
-                  <X size={10} />
-                </button>
-              </div>
-            ))}
+        <div className="px-4 sm:px-6 pb-2">
+          <div className="max-w-3xl mx-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs">
+            <AlertTriangle size={13} className="flex-shrink-0" />
+            <span>{sessionSaveError}</span>
+            <button type="button" onClick={() => setSessionSaveError(null)} className="ml-auto text-red-400/70 hover:text-red-200"><X size={13} /></button>
           </div>
-        )}
-        <div className="flex gap-2 items-end">
-          <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileInput} accept="image/*,text/*,.md,.json,.csv,.yaml,.yml,.toml,.py,.js,.ts,.jsx,.tsx,.html,.css,.sh" />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isActive}
-            className="p-2 text-gray-500 hover:text-gray-300 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-30 flex-shrink-0"
-            title="Attach file"
-          >
-            <Paperclip size={16} />
-          </button>
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={dragOver ? 'Drop files here…' : (agent.model ? 'Message…' : 'No model assigned — edit this agent first')}
-            rows={1}
-            disabled={!agent.model || isActive}
-            className="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none min-h-[46px] max-h-32 overflow-y-auto disabled:opacity-50"
-            onInput={e => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; }}
-          />
-          {isActive ? (
-            <Button variant="danger" size="icon" onClick={handleStop} title="Stop generation (Esc)">
-              <Square size={16} />
-            </Button>
-          ) : (
-            <Button size="icon" onClick={handleSend} disabled={!chatSendState({ input, attachments, agent, isActive }).canSend} title="Send (Enter)">
-              <Send size={16} />
-            </Button>
-          )}
+        </div>
+      )}
+
+      {/* Floating unified OpenBot-style composer */}
+      <div className="px-4 sm:px-6 pb-4 pt-1 flex-shrink-0">
+        <div className="max-w-3xl mx-auto w-full">
+          <div className={cn('hive-composer rounded-2xl', dragOver && 'ring-2 ring-blue-500/50')}>
+            {/* Attachment chips */}
+            {attachments.length > 0 && (
+              <div className="flex gap-2 flex-wrap px-3.5 pt-3">
+                {attachments.map((att, i) => (
+                  <div key={i} className="flex items-center gap-1.5 bg-[var(--hive-elevated)] border border-[var(--hive-border-strong)] rounded-lg px-2 py-1 text-xs text-gray-300">
+                    {att.type === 'image' ? <Image size={11} className="text-blue-400" /> : <FileText size={11} className="text-emerald-400" />}
+                    <span className="max-w-[140px] truncate">{att.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachments(prev => prev.filter((_, j) => j !== i))}
+                      className="text-gray-500 hover:text-gray-200 ml-0.5"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={dragOver ? 'Drop files here…' : (agent.model ? 'Message…' : 'No model assigned — edit this agent first')}
+              rows={1}
+              disabled={!agent.model || isActive}
+              className="hive-bare-input w-full bg-transparent border-0 px-4 pt-3.5 pb-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-0 resize-none min-h-[46px] max-h-40 overflow-y-auto disabled:opacity-50"
+              onInput={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; }}
+            />
+
+            {/* Bottom toolbar inside the composer card */}
+            <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleFileInput}
+                  accept="image/*,text/*,.md,.json,.csv,.yaml,.yml,.toml,.py,.js,.ts,.jsx,.tsx,.html,.css,.sh"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isActive}
+                  className="p-1.5 text-gray-400 hover:text-gray-100 rounded-lg hover:bg-[var(--hive-surface-hover)] transition-colors disabled:opacity-30"
+                  title="Attach file"
+                  aria-label="Attach file"
+                >
+                  <Paperclip size={15} />
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={showThinking}
+                  onClick={() => setShowThinking(v => !v)}
+                  disabled={isActive}
+                  className={cn(
+                    'flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-colors disabled:opacity-40',
+                    showThinking
+                      ? 'border-purple-500/40 bg-purple-500/15 text-purple-300 hover:bg-purple-500/25'
+                      : 'border-[var(--hive-border)] bg-transparent text-gray-400 hover:text-gray-200 hover:border-[var(--hive-border-strong)]',
+                  )}
+                  title={showThinking ? 'Live thinking enabled — click to turn off' : 'Live thinking off — click to stream model reasoning (supported models)'}
+                >
+                  <Brain size={13} />
+                  <span>Thinking</span>
+                </button>
+
+                {agent.model && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono text-gray-500 truncate max-w-[200px]">
+                    {shortModelName(agent.model)}
+                  </span>
+                )}
+
+                {stats && !isActive && (
+                  <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-mono text-gray-600 ml-1">
+                    <Zap size={10} />
+                    {stats.tps} tok/s
+                    {stats.output_tokens ? ` · ${stats.output_tokens.toLocaleString()} out` : ''}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <span className="hidden sm:inline text-[11px] text-gray-500">
+                  {isActive ? 'Esc to stop' : '↵ Send'}
+                </span>
+                {isActive ? (
+                  <Button variant="danger" size="icon" className="rounded-xl w-8 h-8" onClick={handleStop} title="Stop generation (Esc)">
+                    <Square size={14} />
+                  </Button>
+                ) : (
+                  <Button
+                    size="icon"
+                    className="rounded-xl w-8 h-8"
+                    onClick={handleSend}
+                    disabled={!chatSendState({ input, attachments, agent, isActive }).canSend}
+                    title="Send (Enter)"
+                  >
+                    <Send size={14} />
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -3,6 +3,8 @@ const router = express.Router();
 const fs = require('fs');
 const path = require('path');
 const { listAgents, readAgent, writeAgent, deleteAgent } = require('../lib/agentParser');
+const { listSessions } = require('../lib/sessionReader');
+const db = require('../db');
 const activity = require('../lib/activityTracker');
 const { validateBody, createAgentSchema, updateAgentSchema } = require('../lib/validate');
 
@@ -90,6 +92,109 @@ router.delete('/:id/memory', (req, res) => {
   const memPath = path.join(agent.workspace, 'MEMORY.md');
   if (fs.existsSync(memPath)) fs.unlinkSync(memPath);
   res.json({ success: true });
+});
+
+// ── Workday Profile Stats ─────────────────────────────────────────────────────
+router.get('/:id/stats', (req, res) => {
+  const agent = readAgent(req.params.id);
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+
+  const id = agent.id;
+  const dmSessions = listSessions(id);
+
+  let dmStats = { session_count: 0, input_tokens: 0, output_tokens: 0 };
+  try {
+    dmStats = db.prepare(`
+      SELECT COUNT(*) AS session_count,
+             COALESCE(SUM(total_input_tokens), 0) AS input_tokens,
+             COALESCE(SUM(total_output_tokens), 0) AS output_tokens
+      FROM chat_sessions
+      WHERE agent_id = ?
+    `).get(id) || dmStats;
+  } catch { /* table may not exist in older mocks */ }
+
+  let dmReplies = 0;
+  let dmToolCalls = 0;
+  let tpsSum = 0;
+  let tpsCount = 0;
+  try {
+    const rows = db.prepare(`
+      SELECT tool_calls_json, stats_json
+      FROM chat_messages
+      WHERE agent_id = ? AND role = 'assistant'
+    `).all(id);
+    dmReplies = rows.length;
+    for (const r of rows) {
+      if (r.tool_calls_json) {
+        try {
+          const parsed = JSON.parse(r.tool_calls_json);
+          if (Array.isArray(parsed)) dmToolCalls += parsed.length;
+        } catch { /* ignore */ }
+      }
+      if (r.stats_json) {
+        try {
+          const st = JSON.parse(r.stats_json);
+          const tps = Number(st?.tps);
+          if (Number.isFinite(tps) && tps > 0) { tpsSum += tps; tpsCount += 1; }
+        } catch { /* ignore */ }
+      }
+    }
+  } catch { /* ignore */ }
+
+  let roomReplies = 0;
+  let roomToolCalls = 0;
+  const memberRooms = [];
+  try {
+    const rRows = db.prepare(`
+      SELECT tool_events_json FROM chat_room_messages
+      WHERE agent_id = ? AND role = 'assistant'
+    `).all(id);
+    roomReplies = rRows.length;
+    for (const r of rRows) {
+      if (r.tool_events_json) {
+        try {
+          const parsed = JSON.parse(r.tool_events_json);
+          if (Array.isArray(parsed)) roomToolCalls += parsed.length;
+        } catch { /* ignore */ }
+      }
+    }
+
+    const allRooms = db.prepare('SELECT id, name, topic, member_ids FROM chat_rooms ORDER BY updated_at DESC').all();
+    for (const rm of allRooms) {
+      try {
+        const ids = JSON.parse(rm.member_ids || '[]');
+        if (Array.isArray(ids) && ids.includes(id)) {
+          memberRooms.push({ id: rm.id, name: rm.name, topic: rm.topic || '' });
+        }
+      } catch { /* ignore */ }
+    }
+  } catch { /* ignore */ }
+
+  let schedulesCount = 0;
+  try {
+    const row = db.prepare('SELECT COUNT(*) AS n FROM scheduled_runs WHERE agent_id = ? AND enabled = 1').get(id);
+    schedulesCount = row?.n || 0;
+  } catch { /* ignore */ }
+
+  res.json({
+    agent_id: id,
+    total_sessions: Math.max(dmSessions.length, dmStats.session_count || 0),
+    total_replies: dmReplies + roomReplies,
+    dm_replies: dmReplies,
+    room_replies: roomReplies,
+    total_tool_calls: dmToolCalls + roomToolCalls,
+    total_input_tokens: dmStats.input_tokens || 0,
+    total_output_tokens: dmStats.output_tokens || 0,
+    avg_tps: tpsCount > 0 ? Math.round((tpsSum / tpsCount) * 10) / 10 : null,
+    schedules_count: schedulesCount,
+    rooms: memberRooms,
+    recent_sessions: dmSessions.slice(0, 6).map(s => ({
+      id: s.id,
+      title: s.title || s.preview || s.id.slice(0, 8),
+      modified_at: s.modified_at,
+      user_message_count: s.user_message_count || 0,
+    })),
+  });
 });
 
 module.exports = router;

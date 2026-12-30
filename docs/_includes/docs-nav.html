@@ -8,32 +8,28 @@
   <a {% if page.url contains '/guides/first-hour/' %}class="active"{% endif %} href="{{ '/docs/guides/first-hour/' | relative_url }}">Your first hour</a>
 </nav>
 
-<p class="sidebar-label">Capabilities</p>
+<p class="sidebar-label">Workspace &amp; Capabilities</p>
 <nav aria-label="Capabilities">
-  <a {% if page.url contains '/staff/' %}class="active"{% endif %} href="{{ '/docs/staff/' | relative_url }}">Staff</a>
-  <a {% if page.url contains '/agents-and-tools/' %}class="active"{% endif %} href="{{ '/docs/agents-and-tools/' | relative_url }}">Agents &amp; tools</a>
-  <a {% if page.url contains '/colony-missions/' %}class="active"{% endif %} href="{{ '/docs/colony-missions/' | relative_url }}">Colony missions</a>
-  <a {% if page.url contains '/pipelines-and-automation/' %}class="active"{% endif %} href="{{ '/docs/pipelines-and-automation/' | relative_url }}">Pipelines &amp; automation</a>
+  <a {% if page.url contains '/agents-and-tools/' %}class="active"{% endif %} href="{{ '/docs/agents-and-tools/' | relative_url }}">Coworkers &amp; tools</a>
+  <a {% if page.url contains '/rooms/' %}class="active"{% endif %} href="{{ '/docs/rooms/' | relative_url }}">Rooms (group chats)</a>
   <a {% if page.url contains '/skills-and-mcp/' %}class="active"{% endif %} href="{{ '/docs/skills-and-mcp/' | relative_url }}">Skills &amp; MCP</a>
-  <a {% if page.url contains '/integrations-and-webhooks/' %}class="active"{% endif %} href="{{ '/docs/integrations-and-webhooks/' | relative_url }}">Integrations &amp; webhooks</a>
+  <a {% if page.url contains '/integrations-and-webhooks/' %}class="active"{% endif %} href="{{ '/docs/integrations-and-webhooks/' | relative_url }}">Automations &amp; webhooks</a>
   <a {% if page.url contains '/discord-bridge/' %}class="active"{% endif %} href="{{ '/docs/discord-bridge/' | relative_url }}">Discord bridge</a>
   <a {% if page.url contains '/security-and-architecture/' %}class="active"{% endif %} href="{{ '/docs/security-and-architecture/' | relative_url }}">Security &amp; architecture</a>
+  <a {% if page.url contains '/colony-missions/' %}class="active"{% endif %} href="{{ '/docs/colony-missions/' | relative_url }}">Background missions</a>
 </nav>
 
-<p class="sidebar-label">Agent how-to</p>
-<nav aria-label="Agent how-to guides">
-  <a {% if page.url contains '/guides/first-agent/' %}class="active"{% endif %} href="{{ '/docs/guides/first-agent/' | relative_url }}">Create &amp; configure an agent</a>
-  <a {% if page.url contains '/guides/edit-agent/' %}class="active"{% endif %} href="{{ '/docs/guides/edit-agent/' | relative_url }}">Edit &amp; tune an agent</a>
-  <a {% if page.url contains '/guides/agent-prompts/' %}class="active"{% endif %} href="{{ '/docs/guides/agent-prompts/' | relative_url }}">Write agent instructions</a>
+<p class="sidebar-label">Coworker Guides</p>
+<nav aria-label="Coworker how-to guides">
+  <a {% if page.url contains '/guides/first-agent/' %}class="active"{% endif %} href="{{ '/docs/guides/first-agent/' | relative_url }}">Hire &amp; configure coworkers</a>
+  <a {% if page.url contains '/guides/edit-agent/' %}class="active"{% endif %} href="{{ '/docs/guides/edit-agent/' | relative_url }}">Edit &amp; tune a coworker</a>
+  <a {% if page.url contains '/guides/agent-prompts/' %}class="active"{% endif %} href="{{ '/docs/guides/agent-prompts/' | relative_url }}">Write coworker instructions</a>
   <a {% if page.url contains '/guides/agent-tools-memory/' %}class="active"{% endif %} href="{{ '/docs/guides/agent-tools-memory/' | relative_url }}">Tools, skills &amp; memory</a>
-  <a {% if page.url contains '/guides/chat-sessions/' %}class="active"{% endif %} href="{{ '/docs/guides/chat-sessions/' | relative_url }}">Chat &amp; sessions</a>
+  <a {% if page.url contains '/guides/chat-sessions/' %}class="active"{% endif %} href="{{ '/docs/guides/chat-sessions/' | relative_url }}">Chat, live thinking &amp; sessions</a>
 </nav>
 
-<p class="sidebar-label">Team &amp; workflow how-to</p>
-<nav aria-label="Team and workflow how-to guides">
-  <a {% if page.url contains '/guides/staff-workflow/' %}class="active"{% endif %} href="{{ '/docs/guides/staff-workflow/' | relative_url }}">Build a Staff member</a>
-  <a {% if page.url contains '/guides/first-colony/' %}class="active"{% endif %} href="{{ '/docs/guides/first-colony/' | relative_url }}">Run your first Colony</a>
-  <a {% if page.url contains '/guides/pipeline/' %}class="active"{% endif %} href="{{ '/docs/guides/pipeline/' | relative_url }}">Build &amp; run a pipeline</a>
+<p class="sidebar-label">Automations &amp; Operations</p>
+<nav aria-label="Automations and operations guides">
   <a {% if page.url contains '/guides/schedules/' %}class="active"{% endif %} href="{{ '/docs/guides/schedules/' | relative_url }}">Schedule recurring work</a>
   <a {% if page.url contains '/guides/webhooks/' %}class="active"{% endif %} href="{{ '/docs/guides/webhooks/' | relative_url }}">Trigger with webhooks</a>
   <a {% if page.url contains '/guides/mcp-server/' %}class="active"{% endif %} href="{{ '/docs/guides/mcp-server/' | relative_url }}">Connect an MCP server</a>

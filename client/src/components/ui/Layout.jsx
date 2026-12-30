@@ -1,94 +1,186 @@
 import { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Bot, HardDrive, Settings, GitFork, Clock, Search, Users, Webhook, UserRound, Wrench } from 'lucide-react';
+import {
+  Home, Settings, Clock, Search, Wrench, PanelLeft, Sun, Moon,
+} from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { AgentSwitcher } from './AgentSwitcher';
+import { CoworkerSidebar } from './CoworkerSidebar';
 import { HiveMark } from './HiveMark';
+import { useThemeStore } from '../../stores/themeStore';
 
-const NAV = [
-  { to: '/', icon: Bot, label: 'Agents' },
-  { to: '/pipelines', icon: GitFork, label: 'Pipelines' },
-  { to: '/schedules', icon: Clock, label: 'Schedules' },
-  { to: '/colony', icon: Users, label: 'Colony' },
-  { to: '/staff', icon: UserRound, label: 'Staff' },
-  { to: '/skills', icon: Wrench, label: 'Skills & Tools' },
-  { to: '/webhooks', icon: Webhook, label: 'Webhooks' },
-  { to: '/models', icon: HardDrive, label: 'Models' },
-  { to: '/settings', icon: Settings, label: 'Settings' },
-];
+function RailLink({ to, icon, label, activeMatch }) {
+  const NavIcon = icon;
+  const location = useLocation();
+  const matched = activeMatch ? activeMatch(location.pathname) : null;
+
+  return (
+    <NavLink
+      to={to}
+      end={to === '/'}
+      title={label}
+      aria-label={label}
+      className={({ isActive }) => {
+        const active = matched !== null ? matched : isActive;
+        return cn(
+          'relative w-9 h-9 rounded-lg flex items-center justify-center transition-colors',
+          active
+            ? 'nav-active'
+            : 'text-gray-400 hover:text-gray-100 hover:bg-[var(--hive-surface-hover)]',
+        );
+      }}
+    >
+      {({ isActive }) => {
+        const active = matched !== null ? matched : isActive;
+        return (
+          <>
+            {active && (
+              <span
+                aria-hidden="true"
+                className="absolute -left-2.5 top-2 bottom-2 w-0.5 rounded-r bg-[var(--accent)]"
+              />
+            )}
+            <NavIcon size={17} />
+          </>
+        );
+      }}
+    </NavLink>
+  );
+}
 
 export function Layout({ children }) {
   const location = useLocation();
-  const isChatPage = location.pathname.startsWith('/chat/');
+  const isConversationPage = location.pathname.startsWith('/chat/') || location.pathname.startsWith('/room/');
+  const isHomePage = location.pathname === '/';
+  const defaultRosterOpen = isHomePage || isConversationPage;
+
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [rosterOverride, setRosterOverride] = useState(null);
+  const { theme, setTheme } = useThemeStore();
+
+  const rosterOpen = rosterOverride !== null ? rosterOverride : defaultRosterOpen;
+
+  useEffect(() => {
+    setRosterOverride(null);
+  }, [defaultRosterOpen]);
 
   useEffect(() => {
     const handler = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSwitcherOpen(o => !o);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setRosterOverride(prev => !(prev !== null ? prev : defaultRosterOpen));
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [defaultRosterOpen]);
+
+  const toggleRoster = () => setRosterOverride(!rosterOpen);
 
   return (
-    <div className="flex h-screen bg-[#0f1117] text-gray-100 overflow-hidden">
-      {/* Sidebar */}
-      {!isChatPage && (
-        <nav className="w-56 flex-shrink-0 bg-[#1a1d27] border-r border-gray-800 flex flex-col">
-          {/* Logo */}
-          <div className="flex items-center gap-2.5 px-4 py-5 border-b border-gray-800">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center shadow-sm shadow-amber-950/40">
-              <HiveMark size={32} title="" />
-            </div>
-            <div>
-              <span className="font-bold text-gray-100 text-sm">Hive</span>
-              <span className="text-gray-500 text-xs block -mt-0.5">AI Agent Dashboard</span>
-            </div>
-          </div>
+    <div className="flex h-screen bg-[var(--hive-bg)] text-gray-100 overflow-hidden">
+      {/* Tier 1: Ultra-clean 4-icon Workspace Rail */}
+      <nav
+        aria-label="Workspace navigation"
+        className="w-14 flex-shrink-0 bg-[var(--hive-rail)] border-r border-[var(--hive-border)] flex flex-col items-center py-3 select-none z-20"
+      >
+        <NavLink
+          to="/"
+          title="Hive Home"
+          aria-label="Hive Home"
+          className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-[var(--hive-surface-hover)] transition-colors mb-3"
+        >
+          <HiveMark size={28} title="" />
+        </NavLink>
 
-          {/* Nav links */}
-          <div className="flex-1 px-2 py-4 flex flex-col gap-1">
-            {NAV.map(({ to, icon, label }) => {
-              const NavIcon = icon;
-              return (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={to === '/'}
-                  className={({ isActive }) => cn(
-                    'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                    isActive
-                      ? 'nav-active'
-                      : 'text-gray-400 hover:text-gray-100 hover:bg-gray-800'
-                  )}
-                >
-                  <NavIcon size={16} />
-                  {label}
-                </NavLink>
-              );
-            })}
-          </div>
+        {/* Core 4 workspace surfaces */}
+        <div className="flex flex-col items-center gap-1.5">
+          <RailLink
+            to="/"
+            icon={Home}
+            label="Home"
+            activeMatch={(p) => p === '/' || p.startsWith('/chat/') || p.startsWith('/room/')}
+          />
+          <RailLink
+            to="/automations"
+            icon={Clock}
+            label="Automations"
+            activeMatch={(p) => p.startsWith('/automations') || p.startsWith('/schedules') || p.startsWith('/webhooks')}
+          />
+          <RailLink
+            to="/skills"
+            icon={Wrench}
+            label="Skills & MCP"
+          />
+          <RailLink
+            to="/settings"
+            icon={Settings}
+            label="Settings"
+            activeMatch={(p) => p.startsWith('/settings') || p.startsWith('/models')}
+          />
+        </div>
 
-          {/* Footer */}
-          <div className="px-3 py-3 border-t border-gray-800 flex flex-col gap-2">
-            <button
-              onClick={() => setSwitcherOpen(true)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-gray-500 hover:text-gray-300 hover:bg-gray-800 text-xs transition-colors w-full"
-            >
-              <Search size={12} />
-              <span>Search agents</span>
-              <kbd className="ml-auto bg-gray-800 border border-gray-700 rounded px-1 text-gray-600">⌘K</kbd>
-            </button>
-            <p className="text-xs text-gray-700 px-1">Hive v1.0</p>
-          </div>
-        </nav>
+        {/* Bottom utilities */}
+        <div className="mt-auto flex flex-col items-center gap-1 pt-2.5 border-t border-[var(--hive-border)] w-10">
+          <button
+            type="button"
+            onClick={toggleRoster}
+            title={rosterOpen ? 'Hide coworkers sidebar (⌘B)' : 'Show coworkers sidebar (⌘B)'}
+            aria-label={rosterOpen ? 'Hide coworkers sidebar' : 'Show coworkers sidebar'}
+            aria-pressed={rosterOpen}
+            className={cn(
+              'w-9 h-9 rounded-lg flex items-center justify-center transition-colors',
+              rosterOpen
+                ? 'text-gray-100 bg-[var(--hive-surface-hover)]'
+                : 'text-gray-400 hover:text-gray-100 hover:bg-[var(--hive-surface-hover)]',
+            )}
+          >
+            <PanelLeft size={16} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSwitcherOpen(true)}
+            title="Quick switch coworker (⌘K)"
+            aria-label="Quick switch coworker"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-100 hover:bg-[var(--hive-surface-hover)] transition-colors"
+          >
+            <Search size={16} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-100 hover:bg-[var(--hive-surface-hover)] transition-colors"
+          >
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+
+          <span className="text-[10px] font-mono text-gray-600 mt-0.5 select-none">v2.1</span>
+        </div>
+      </nav>
+
+      {/* Tier 2: Collapsible Workspace Sidebar (Rooms + Coworkers) */}
+      {rosterOpen && (
+        <CoworkerSidebar onCollapse={() => setRosterOverride(false)} />
       )}
 
-      {/* Main content */}
-      <main className={cn('flex-1 overflow-y-auto', isChatPage ? 'flex flex-col' : 'p-6')}>
+      {/* Main workspace canvas */}
+      <main
+        className={cn(
+          'flex-1 min-w-0',
+          isConversationPage
+            ? 'flex flex-col overflow-hidden'
+            : isHomePage
+              ? 'overflow-y-auto'
+              : 'overflow-y-auto p-6',
+        )}
+      >
         {children}
       </main>
 

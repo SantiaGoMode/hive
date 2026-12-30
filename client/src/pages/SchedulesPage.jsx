@@ -136,30 +136,32 @@ function ScheduleEditor({ schedule, agents, pipelines, teams, onSave, onClose })
             />
           </div>
 
-          {/* Target: single agent or whole pipeline */}
+          {/* Target: coworker (preserve legacy pipeline/team picker only when editing an existing legacy schedule) */}
           <div>
-            <label className="text-xs text-gray-400 font-medium block mb-1">Run</label>
-            <div className="flex gap-1 mb-2 bg-[#0f1117] border border-gray-800 rounded-lg p-0.5 w-fit">
-              {TARGETS.map(t => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setTarget(t.key)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${target === t.key ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-100'}`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <label className="text-xs text-gray-400 font-medium block mb-1">Coworker</label>
+            {(schedule?.pipeline_id || schedule?.team_id) && (
+              <div className="flex gap-1 mb-2 bg-[var(--hive-bg)] border border-[var(--hive-border)] rounded-lg p-0.5 w-fit">
+                {TARGETS.map(t => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTarget(t.key)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${target === t.key ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-100'}`}
+                  >
+                    {t.key === 'agent' ? 'Coworker' : t.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {target === 'agent' && (
               <select
-                className="w-full bg-[#0f1117] border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-blue-500"
+                className="w-full bg-[var(--hive-bg)] border border-[var(--hive-border-strong)] rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-blue-500"
                 value={form.agent_id}
                 onChange={e => set('agent_id', e.target.value)}
               >
-                <option value="">Select an agent…</option>
+                <option value="">Select a coworker…</option>
                 {agents.map(a => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
+                  <option key={a.id} value={a.id}>{a.name}{a.persona_role ? ` (${a.persona_role})` : ''}</option>
                 ))}
               </select>
             )}
@@ -456,7 +458,7 @@ function DeleteConfirm({ onConfirm, onCancel }) {
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
-export default function SchedulesPage() {
+export default function SchedulesPage({ embedded = false } = {}) {
   const [schedules, setSchedules] = useState([]);
   const [agents, setAgents] = useState([]);
   const [pipelines, setPipelines] = useState([]);
@@ -507,12 +509,16 @@ export default function SchedulesPage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className={embedded ? 'w-full' : 'max-w-3xl mx-auto'}>
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-2">
-          <Clock size={20} className="text-blue-400" />
-          <h1 className="text-xl font-bold text-gray-100">Scheduled Runs</h1>
+          {!embedded && <Clock size={20} className="text-blue-400" />}
+          {embedded ? (
+            <h2 className="text-sm font-semibold text-gray-200">Scheduled Runs</h2>
+          ) : (
+            <h1 className="text-xl font-bold text-gray-100">Scheduled Runs</h1>
+          )}
           {schedules.length > 0 && (
             <span className="text-xs text-gray-500 bg-gray-800 px-2 py-0.5 rounded-full">{schedules.length}</span>
           )}
@@ -535,7 +541,7 @@ export default function SchedulesPage() {
         <div className="text-center py-16 text-gray-600">
           <Clock size={40} className="mx-auto mb-3 opacity-30" />
           <p className="font-medium text-gray-500">No schedules yet</p>
-          <p className="text-sm mt-1">Automate agents to run on a cron schedule.</p>
+          <p className="text-sm mt-1">Automate coworkers to run on a recurring schedule.</p>
           <button
             onClick={() => setEditTarget(true)}
             className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg"

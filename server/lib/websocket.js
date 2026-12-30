@@ -11,6 +11,7 @@ const { hasValidAuth, isAllowedOrigin, rejectSocket } = require('./auth');
 const { buildSystemPrompt } = require('./systemPrompt');
 const { runAgentLoop } = require('./agentLoop');
 const { resolveContextBudget } = require('./contextManager');
+const { runRoomChatTurn } = require('./rooms');
 
 const MAX_TOOL_ROUNDS = 10;
 
@@ -102,7 +103,7 @@ function hydrateMessages(agentId, sessionId, clientMessages, getSessionFn) {
   return clientMessages;
 }
 
-async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps = {}) {
+async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps = {}, chatOptions = {}) {
   const {
     readAgent, getToolDefinitions, executeTool, saveSession, getSession, newSessionId,
     readMemory, readShared, getOllamaUrl, mcpManager, activity, streamChat,
@@ -114,12 +115,16 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
   const numPredict = agent?.max_tokens ?? 4096;
   const resolvedCtx = resolveContextBudget(model, agent?.context_length);
 
+  const reasoningOpt = typeof chatOptions.reasoning === 'boolean'
+    ? chatOptions.reasoning
+    : (agent?.reasoning ? true : undefined);
+
   const inferenceOptions = {
     temperature: agent?.temperature ?? 0.7,
     num_predict: numPredict,
     // For Ollama, ensure num_ctx fits both output and generous input headroom.
     num_ctx: Math.max(resolvedCtx, numPredict + 4096),
-    ...(agent?.reasoning ? { reasoning: true } : {}),
+    ...(reasoningOpt !== undefined ? { reasoning: reasoningOpt } : {}),
     metadata: { agent_id: agentId, agent_name: agent?.name || agentId, session: sessionId || '', source: 'chat' },
   };
 
@@ -280,7 +285,7 @@ function createWebSocketServer(server, authOptions = {}) {
   });
 
   server.on('upgrade', (req, socket, head) => {
-    if (req.url.startsWith('/ws/chat')) {
+    if (req.url.startsWith('/ws/chat') || req.url.startsWith('/ws/room')) {
       if (!isAllowedOrigin(req.headers.origin, authOptions)) {
         return rejectSocket(socket, 403, 'Origin is not allowed');
       }
@@ -297,7 +302,8 @@ function createWebSocketServer(server, authOptions = {}) {
 
   wss.on('connection', (ws, req) => {
     const url     = new URL(req.url, 'http://localhost');
-    const agentId = url.pathname.split('/').pop();
+    const isRoom  = url.pathname.startsWith('/ws/room/');
+    const targetId = url.pathname.split('/').pop();
 
     ws.on('message', async (data) => {
       let payload;
@@ -308,18 +314,34 @@ function createWebSocketServer(server, authOptions = {}) {
         return;
       }
 
-      if (payload.type === 'chat') {
+      if (isRoom && payload.type === 'room_chat') {
+        if (ws._abortCtrl) {
+          ws.send(JSON.stringify({ type: 'error', message: 'A team response is already in progress. Stop it before sending another message.' }));
+          return;
+        }
+        await runRoomChatTurn(ws, targetId, {
+          content: payload.content,
+          attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
+          targetAgentIds: Array.isArray(payload.targetAgentIds) ? payload.targetAgentIds : null,
+          ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
+        });
+        return;
+      }
+
+      if (!isRoom && payload.type === 'chat') {
         if (ws._abortCtrl) {
           ws.send(JSON.stringify({ type: 'error', message: 'A response is already in progress. Stop it before sending another message.' }));
           return;
         }
-        touchAgent(agentId);
-        const model = stripProviderPrefix(payload.model || readAgent(agentId)?.model);
+        touchAgent(targetId);
+        const model = stripProviderPrefix(payload.model || readAgent(targetId)?.model);
         if (!model) {
           ws.send(JSON.stringify({ type: 'error', message: 'No model configured for this agent' }));
           return;
         }
-        await runChatLoop(ws, agentId, payload.messages, model, payload.sessionId || null);
+        await runChatLoop(ws, targetId, payload.messages, model, payload.sessionId || null, {}, {
+          ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
+        });
       }
     });
 

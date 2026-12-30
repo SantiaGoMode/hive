@@ -47,6 +47,7 @@ function createApp({ isReady = () => false } = {}) {
   app.use('/api', requireHiveAuth());
   app.use('/api', createMutatingRateLimiter());
   app.use('/api/agents', require('./routes/agents'));
+  app.use('/api/rooms', require('./routes/rooms'));
   app.use('/api/sessions', require('./routes/sessions'));
   app.use('/api/ollama', require('./routes/ollama'));
   app.use('/api/models', require('./routes/models'));

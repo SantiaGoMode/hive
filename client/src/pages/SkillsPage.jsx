@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ChevronDown, ChevronUp, Code, FileText, GraduationCap, ListOrdered, Pencil,
-  Plus, Table, Trash2, Wrench,
+  Plus, Table, Trash2, Wrench, Plug,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button } from '../components/ui/Button';
@@ -9,6 +9,7 @@ import { Input, Textarea } from '../components/ui/Input';
 import { Modal } from '../components/ui/Modal';
 import { MarkdownContent } from '../components/MarkdownContent';
 import { toast } from '../stores/toastStore';
+import { cn } from '../lib/utils';
 import { McpServersSection } from '../components/mcp/McpServersSection';
 
 const TEMPLATE_TYPES = [
@@ -276,7 +277,7 @@ function SkillsCatalogSection() {
   };
 
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 flex flex-col gap-4">
+    <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl p-6 flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-gray-300 flex items-center gap-2">
@@ -380,7 +381,7 @@ function BuiltInToolsSection() {
   }, []);
 
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 flex flex-col gap-4">
+    <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl p-6 flex flex-col gap-4">
       <div>
         <h2 className="text-sm font-semibold text-gray-300 flex items-center gap-2">
           <Wrench size={15} className="text-blue-400" /> Built-in Tools
@@ -397,16 +398,48 @@ function BuiltInToolsSection() {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function SkillsPage() {
+  const [tab, setTab] = useState('mcp');
+
+  const tabs = [
+    { id: 'mcp', label: 'MCP Servers', icon: Plug },
+    { id: 'skills', label: 'Skills', icon: GraduationCap },
+    { id: 'tools', label: 'Built-in Tools', icon: Wrench },
+  ];
+
   return (
-    <div className="flex flex-col gap-6 max-w-3xl">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-100">Skills &amp; Tools</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Manage the skills catalog, built-in tools, and MCP servers</p>
+    <div className="flex flex-col gap-6 max-w-4xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-100">Skills &amp; MCP</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Connect external MCP tool servers, author reusable playbooks, and inspect built-in tools</p>
+        </div>
+
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--hive-surface)] border border-[var(--hive-border)] self-start">
+          {tabs.map(({ id, label, icon }) => {
+            const TabIcon = icon;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors',
+                  tab === id
+                    ? 'bg-[var(--hive-surface-hover)] text-gray-100'
+                    : 'text-gray-400 hover:text-gray-200',
+                )}
+              >
+                <TabIcon size={13} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <SkillsCatalogSection />
-      <BuiltInToolsSection />
-      <McpServersSection />
+      {tab === 'mcp' && <McpServersSection />}
+      {tab === 'skills' && <SkillsCatalogSection />}
+      {tab === 'tools' && <BuiltInToolsSection />}
     </div>
   );
 }

@@ -15,6 +15,7 @@ export function AgentSwitcher({ open, onClose }) {
   const filtered = query.trim()
     ? agents.filter(a =>
         a.name.toLowerCase().includes(query.toLowerCase()) ||
+        a.persona_role?.toLowerCase().includes(query.toLowerCase()) ||
         a.description?.toLowerCase().includes(query.toLowerCase()) ||
         a.model?.toLowerCase().includes(query.toLowerCase()),
       )

@@ -146,6 +146,24 @@ describe('runChatLoop — simple stream', () => {
     assert.equal(ws.ofType('done')[0].sessionId, 'existing-sess');
     assert.equal(calls.saveSession[0].sid, 'existing-sess');
   });
+
+  it('forwards per-chat reasoning toggle override to streamChat options', async () => {
+    const seenOptions = [];
+    const { deps } = makeDeps({
+      streamChat: (_model, { options }) => {
+        seenOptions.push(options);
+        return (async function* () {
+          yield { type: 'thinking', delta: 'step 1' };
+          yield { type: 'content', delta: 'done' };
+          yield { type: 'done', reason: 'stop' };
+        })();
+      },
+    });
+    const ws = makeWs();
+    await runChatLoop(ws, 'a1', USER, 'qwen3:8b', null, deps, { reasoning: true });
+    assert.equal(seenOptions[0].reasoning, true);
+    assert.deepEqual(ws.ofType('chunk').filter(c => c.kind === 'thinking').map(c => c.content), ['step 1']);
+  });
 });
 
 describe('runChatLoop — tool loop', () => {

@@ -557,7 +557,7 @@ export function McpServersSection({ onChanged }) {
   const connectedCount = mcpServers.filter(s => s.connected).length;
 
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 flex flex-col gap-4">
+    <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl p-6 flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-gray-300">MCP Servers</h2>
@@ -601,10 +601,9 @@ export function McpServersSection({ onChanged }) {
         </div>
       )}
 
-      <p className="text-xs text-gray-600">
-        After adding a server, enable it per-agent in the agent editor's <strong className="text-gray-500">Tools</strong> tab,
-        or per staff member on the <strong className="text-gray-500">Staff</strong> page.
-        Tool calls appear as <code className="bg-gray-800 px-1 rounded">{'{serverName}__{toolName}'}</code> in chat.
+      <p className="text-xs text-gray-500">
+        After adding a server, enable it per coworker in their <strong className="text-gray-400">Profile → Prompt, Tools &amp; Advanced</strong> settings.
+        Tool calls appear with the server badge in chat and rooms.
       </p>
 
       <McpServerModal

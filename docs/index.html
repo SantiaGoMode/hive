@@ -1,6 +1,6 @@
 ---
-title: Hive — Local-first AI agent orchestration
-description: Build a durable AI staff, run specialized agents and multi-agent crews, and automate work from one private, self-hosted command center.
+title: Hive — Local-first AI coworker workspace
+description: Hire specialized AI coworkers with real profiles and live scorecards, collaborate together in Rooms with @mentions, stream live thinking, and automate work privately on your machine.
 ---
 <!doctype html>
 <html lang="en">
@@ -12,7 +12,7 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
     <meta property="og:title" content="{{ page.title }}">
     <meta property="og:description" content="{{ page.description }}">
     <meta property="og:type" content="website">
-    <meta property="og:image" content="{{ '/screenshots/1. Agents Tab  - Home.png' | absolute_url }}">
+    <meta property="og:image" content="{{ '/screenshots/v21-home.png' | absolute_url }}">
     <title>{{ page.title }}</title>
     <link rel="icon" href="{{ '/assets/hive-icon.svg' | relative_url }}" type="image/svg+xml">
     <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}?v={{ site.time | date: '%s' }}">
@@ -24,45 +24,45 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
       <section class="hero shell">
         <div class="hero-glow" aria-hidden="true"></div>
         <div class="hero-copy">
-          <div class="eyebrow"><span></span>Local-first agent orchestration</div>
-          <h1>Your AI staff.<br><em>On your machine.</em></h1>
-          <p>Build durable specialists, deploy them as agents and coordinated crews, and automate real work from one private command center.</p>
+          <div class="eyebrow"><span></span>Hive v2.1 · Local-first AI workspace</div>
+          <h1>Your AI coworkers.<br><em>On your machine.</em></h1>
+          <p>Hire specialized coworkers with real profiles and live scorecards, chat 1-on-1 or together in Rooms with @mentions and attachments, watch live reasoning, and automate work privately.</p>
           <div class="hero-actions">
             <a class="button button-primary" href="{{ '/download/' | relative_url }}">Download Hive <span>→</span></a>
             <a class="button button-secondary" href="{{ '/docs/' | relative_url }}">Read the docs <span>→</span></a>
           </div>
           <div class="hero-proof">
-            <div><strong>100%</strong><span>self-hosted</span></div>
+            <div><strong>100%</strong><span>local-first</span></div>
             <div><strong>Offline</strong><span>with Ollama</span></div>
-            <div><strong>Open</strong><span>source</span></div>
+            <div><strong>Native</strong><span>cloud keys</span></div>
           </div>
         </div>
         <div class="hero-visual">
           <div class="window">
             <div class="window-bar">
               <div class="traffic"><i></i><i></i><i></i></div>
-              <span>Hive · Agents</span>
+              <span>Hive · Workspace</span>
               <div class="window-status"><i></i> Local</div>
             </div>
-            <img src="{{ '/screenshots/1. Agents Tab  - Home.png' | relative_url }}" alt="Hive agent dashboard showing a fleet of local AI agents">
+            <img src="{{ '/screenshots/v21-home.png' | relative_url }}" alt="Hive v2.1 workspace showing the 4-icon rail, persistent Rooms and Coworkers sidebar, and prompt-first command bar">
           </div>
           <div class="float-card float-model">
             <span class="hex-mini">⬡</span>
-            <div><strong>qwen3:8b</strong><small>Running locally</small></div>
+            <div><strong>gemma4 / qwen3</strong><small>Running locally</small></div>
             <i></i>
           </div>
           <div class="float-card float-private">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 0 1 4 0v2h-4V7Zm3 9.73V18h-2v-1.27a2 2 0 1 1 2 0Z"/></svg>
-            <div><strong>Private by default</strong><small>Data stays on your device</small></div>
+            <div><strong>Private by default</strong><small>SQLite &amp; sandboxes stay local</small></div>
           </div>
         </div>
       </section>
 
       <section class="trust-strip">
         <div class="shell">
-          <span>Built for the models you already use</span>
+          <span>Native support for local and frontier models — no proxy required</span>
           <div class="provider-list">
-            <strong>OLLAMA</strong><strong>OpenAI</strong><strong>ANTHROPIC</strong><strong>GEMINI</strong><strong>MCP</strong>
+            <strong>OLLAMA</strong><strong>ANTHROPIC</strong><strong>OPENAI</strong><strong>GEMINI</strong><strong>MCP</strong>
           </div>
         </div>
       </section>
@@ -70,10 +70,10 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
       <section class="section shell" id="features">
         <div class="section-heading">
           <div>
-            <div class="eyebrow"><span></span>One command center</div>
-            <h2>From a single agent<br>to a full operation.</h2>
+            <div class="eyebrow"><span></span>Four focused surfaces</div>
+            <h2>Calm workspace.<br>Serious agent harness.</h2>
           </div>
-          <p>Start with chat. Grow into coordinated crews, repeatable pipelines, and autonomous schedules—without giving up control of your data.</p>
+          <p>Everything lives inside a focused 4-icon workspace: Home (Coworkers &amp; Rooms), Automations (Schedules &amp; Webhooks), Skills &amp; MCP, and Settings.</p>
         </div>
         <div class="feature-grid">
           <article class="feature-card featured">
@@ -88,60 +88,55 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
               </span>
               <span class="feature-number">01</span>
             </div>
-            <h3>A Staff that gets better</h3>
-            <p>Build durable specialists with a role, personality, model, skills, tools, memory, performance history, and actionable improvement suggestions.</p>
+            <h3>Workday-style coworkers</h3>
+            <p>Hire from 8 curated starter roles or build your own — each with a real name, working style, assigned model, persistent memory, and a live performance scorecard.</p>
             <div class="agent-stack" aria-hidden="true">
-              <div><span class="avatar amber">S</span><p><strong>Steward</strong><small>Executive assistant</small></p><i></i></div>
-              <div><span class="avatar blue">D</span><p><strong>Developer</strong><small>Code &amp; verification</small></p><i></i></div>
-              <div><span class="avatar rose">R</span><p><strong>Researcher</strong><small>Evidence &amp; synthesis</small></p><i></i></div>
+              <div><span class="avatar amber">S</span><p><strong>Sam Patel</strong><small>Software Engineer</small></p><i></i></div>
+              <div><span class="avatar blue">I</span><p><strong>Iris Morgan</strong><small>Research Analyst</small></p><i></i></div>
+              <div><span class="avatar rose">D</span><p><strong>Dana Whitfield</strong><small>Code Reviewer</small></p><i></i></div>
             </div>
-            <a href="{{ '/docs/staff/' | relative_url }}">Meet Staff <span>→</span></a>
+            <a href="{{ '/docs/agents-and-tools/' | relative_url }}">Meet coworkers <span>→</span></a>
           </article>
           <article class="feature-card">
             <div class="feature-top">
               <span class="feature-icon">
                 <svg class="feature-svg" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="5" r="2.4"/>
-                  <circle cx="6" cy="18" r="2.4"/>
-                  <circle cx="18" cy="18" r="2.4"/>
-                  <path d="M10.9 7.2 7.1 15.8M13.1 7.2l3.8 8.6M8.4 18h7.2"/>
+                  <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>
                 </svg>
               </span>
               <span class="feature-number">02</span>
             </div>
-            <h3>Colony missions</h3>
-            <p>Launch recipe-driven teams with explicit roles, controlled handoffs, shared context, and live progress.</p>
-            <a href="{{ '/docs/colony-missions/' | relative_url }}">Explore colonies <span>→</span></a>
+            <h3>Rooms (group chats)</h3>
+            <p>Bring coworkers into <code>#engineering</code> or <code>#research</code> rooms with inline <code>@mention</code> autocomplete, file &amp; image attachments, and organic coworker-to-coworker handoffs.</p>
+            <a href="{{ '/docs/rooms/' | relative_url }}">Explore Rooms <span>→</span></a>
           </article>
           <article class="feature-card">
             <div class="feature-top">
               <span class="feature-icon">
                 <svg class="feature-svg" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="3" width="6" height="5" rx="1.4"/>
-                  <rect x="15" y="16" width="6" height="5" rx="1.4"/>
-                  <path d="M6 8v3.5a4 4 0 0 0 4 4h5M12 13l3 2.5-3 2.5"/>
+                  <path d="M12 4a6 6 0 0 0-6 6c0 2.2 1.2 4.1 3 5.2V18h6v-2.8c1.8-1.1 3-3 3-5.2a6 6 0 0 0-6-6Z"/>
+                  <path d="M9.5 21h5"/>
                 </svg>
               </span>
               <span class="feature-number">03</span>
             </div>
-            <h3>Repeatable pipelines</h3>
-            <p>Chain agents sequentially or in parallel, pass outputs forward, and turn good prompts into durable systems.</p>
-            <a href="{{ '/docs/pipelines-and-automation/' | relative_url }}">Build a pipeline <span>→</span></a>
+            <h3>Live thinking &amp; editorial chat</h3>
+            <p>Watch live reasoning tokens stream with an elapsed timer, toggle Thinking per chat, inspect tool calls inline, and browse Threads, Memory, and Workspace files side-by-side.</p>
+            <a href="{{ '/docs/guides/chat-sessions/' | relative_url }}">See Chat &amp; Thinking <span>→</span></a>
           </article>
           <article class="feature-card">
             <div class="feature-top">
               <span class="feature-icon">
                 <svg class="feature-svg" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="10" cy="8" r="3.2"/>
-                  <path d="M4 20v-1.7A5.3 5.3 0 0 1 9.3 13h1.4a5.3 5.3 0 0 1 5.3 5.3V20"/>
-                  <path d="m18 4 .6 1.4L20 6l-1.4.6L18 8l-.6-1.4L16 6l1.4-.6L18 4Z"/>
+                  <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/>
+                  <path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/>
                 </svg>
               </span>
               <span class="feature-number">04</span>
             </div>
-            <h3>Specialized agents</h3>
-            <p>Deploy a Staff member or create a focused worker with its own prompt, model, tools, files, chat, and persistent memory.</p>
-            <a href="{{ '/docs/agents-and-tools/' | relative_url }}">Build an agent <span>→</span></a>
+            <h3>Native local &amp; cloud models</h3>
+            <p>Run completely offline with Ollama, or connect Anthropic, OpenAI, and Google Gemini directly with prompt caching and native reasoning — zero LiteLLM or proxy layers.</p>
+            <a href="{{ '/docs/models-and-providers/' | relative_url }}">Configure models <span>→</span></a>
           </article>
           <article class="feature-card">
             <div class="feature-top">
@@ -152,9 +147,9 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
               </span>
               <span class="feature-number">05</span>
             </div>
-            <h3>Tools without lock-in</h3>
-            <p>Connect MCP servers, sandboxes, web search, GitHub, and your own APIs. Permissions stay explicit per agent.</p>
-            <a href="{{ '/docs/skills-and-mcp/' | relative_url }}">See skills &amp; tools <span>→</span></a>
+            <h3>MCP-first tools &amp; sandboxes</h3>
+            <p>Plug in GitHub, Postgres, Slack, and custom MCP servers via the official SDK, alongside non-root Docker sandboxes with targeted <code>edit_file</code>, <code>grep</code>, and <code>glob</code>.</p>
+            <a href="{{ '/docs/skills-and-mcp/' | relative_url }}">Connect MCP &amp; skills <span>→</span></a>
           </article>
           <article class="feature-card">
             <div class="feature-top">
@@ -165,9 +160,9 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
               </span>
               <span class="feature-number">06</span>
             </div>
-            <h3>Automation that reports back</h3>
-            <p>Run schedules and webhooks with bounded concurrency, durable history, and visible failure states.</p>
-            <a href="{{ '/docs/pipelines-and-automation/' | relative_url }}">Automate work <span>→</span></a>
+            <h3>Unified automations</h3>
+            <p>Run recurring coworker schedules and secret-verified incoming webhooks from one Automations screen with bounded concurrency and durable run logs.</p>
+            <a href="{{ '/docs/guides/schedules/' | relative_url }}">Automate work <span>→</span></a>
           </article>
         </div>
       </section>
@@ -176,20 +171,20 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
         <div class="shell staff-layout">
           <div class="staff-shot">
             <div class="window">
-              <div class="window-bar"><div class="traffic"><i></i><i></i><i></i></div><span>Hive · Staff</span><div class="window-status"><i></i> Local</div></div>
-              <img loading="lazy" src="{{ '/screenshots/6. Staff Tab.png' | relative_url }}" alt="Hive Staff directory showing durable specialist profiles">
+              <div class="window-bar"><div class="traffic"><i></i><i></i><i></i></div><span>Hive · Coworker Profile</span><div class="window-status"><i></i> Local</div></div>
+              <img loading="lazy" src="{{ '/screenshots/v21-profile.png' | relative_url }}" alt="Hive Coworker Profile showing editable identity, assigned model, 4-tile Performance and Activity scorecard, capabilities, rooms, and MEMORY.md">
             </div>
           </div>
           <div class="staff-copy">
-            <div class="eyebrow"><span></span>Your durable organization</div>
-            <h2>More than a list of agents.</h2>
-            <p>Staff gives every specialist an identity that survives the task: role, personality, operating prompt, model preference, tools, skills, and memory. Hive carries that identity into individual agents and Colony missions.</p>
+            <div class="eyebrow"><span></span>Workday for AI agents</div>
+            <h2>Real profiles, not anonymous prompts.</h2>
+            <p>Flip between <strong>Chat</strong> and <strong>Profile</strong> on any coworker. Every specialist carries a persistent identity, working style, assigned model, tools, rooms, editable <code>MEMORY.md</code>, and real activity metrics.</p>
             <div class="staff-points">
-              <div><strong>Develop</strong><span>Review suggestions grounded in errors, blockers, workarounds, and rejected handoffs.</span></div>
-              <div><strong>Measure</strong><span>Inspect performance, scorecards, interactions, and run history by specialist.</span></div>
-              <div><strong>Reuse</strong><span>Match proven Staff members to recipe roles across missions.</span></div>
+              <div><strong>Live scorecard</strong><span>Track conversations, DM &amp; Room replies, tool calls, token volume, and average speed.</span></div>
+              <div><strong>1-click hiring</strong><span>Onboard curated roles like Software Engineer, Code Reviewer, Research Analyst, or PM in seconds.</span></div>
+              <div><strong>Durable memory</strong><span>Inspect and edit what each coworker remembers right alongside their chat threads.</span></div>
             </div>
-            <a class="text-link dark" href="{{ '/docs/staff/' | relative_url }}">Explore Staff <span>→</span></a>
+            <a class="text-link dark" href="{{ '/docs/agents-and-tools/' | relative_url }}">Explore Coworkers <span>→</span></a>
           </div>
         </div>
       </section>
@@ -197,28 +192,26 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
       <section class="colony-section">
         <div class="shell colony-layout">
           <div class="colony-copy">
-            <div class="eyebrow light"><span></span>Coordination, built in</div>
-            <h2>A crew, not a crowd.</h2>
-            <p>Colony recipes turn a complex goal into a controlled sequence of specialists. Every handoff is visible. Every artifact has an owner.</p>
+            <div class="eyebrow light"><span></span>Multiplayer for your AI staff</div>
+            <h2>Collaborate in Rooms.</h2>
+            <p>Drop a spec, screenshot, or question into <code>#engineering</code> or <code>#product-launch</code>. Address the whole team or type <code>@</code> to mention a specialist — coworkers build on each other’s answers and can tag teammates cleanly when a handoff is needed.</p>
             <ul class="check-list">
-              <li><i>✓</i>Role-specific models, skills, and tool allowlists</li>
-              <li><i>✓</i>Isolated git worktrees and read-only review mounts</li>
-              <li><i>✓</i>Enforced handoffs, shared blackboard, and lossless transcripts</li>
+              <li><i>✓</i>Inline <code>@mention</code> autocomplete with keyboard navigation</li>
+              <li><i>✓</i>Drag-and-drop image and code/document attachments shared across turns</li>
+              <li><i>✓</i>Loop-safe organic coworker handoffs with live per-speaker thinking streams</li>
             </ul>
-            <a class="text-link" href="{{ '/docs/colony-missions/' | relative_url }}">How Colony works <span>→</span></a>
+            <a class="text-link" href="{{ '/docs/rooms/' | relative_url }}">How Rooms work <span>→</span></a>
           </div>
           <div class="mission-card">
             <div class="mission-head">
-              <div><span class="live-dot"></span><p><strong>Release readiness</strong><small>Development team · Running</small></p></div>
-              <span>68%</span>
+              <div><span class="live-dot"></span><p><strong>#engineering</strong><small>3 coworkers · Live thread</small></p></div>
+              <span>Active</span>
             </div>
-            <div class="mission-progress"><i></i></div>
             <ol class="mission-steps">
-              <li class="done"><span>✓</span><div><strong>Business analyst</strong><small>Requirements &amp; acceptance criteria</small></div><em>Complete</em></li>
-              <li class="done"><span>✓</span><div><strong>Project manager</strong><small>Plan &amp; task breakdown</small></div><em>Complete</em></li>
-              <li class="active"><span>03</span><div><strong>Software developer</strong><small>Implementation &amp; tests</small></div><em>Working</em></li>
-              <li><span>04</span><div><strong>QA engineer</strong><small>Acceptance verification</small></div><em>Queued</em></li>
-              <li><span>05</span><div><strong>Release coordinator</strong><small>Package &amp; publish</small></div><em>Queued</em></li>
+              <li class="done"><span>U</span><div><strong>You</strong><small>@Iris check the auth middleware &amp; attached spec.md</small></div><em>Sent</em></li>
+              <li class="done"><span>IM</span><div><strong>Iris Morgan · Research Analyst</strong><small>Verified RFC constraints &amp; tagged @Sam to implement the patch</small></div><em>Done</em></li>
+              <li class="active"><span>SP</span><div><strong>Sam Patel · Software Engineer</strong><small>Tagged by Iris Morgan · Editing auth.js &amp; running tests…</small></div><em>Thinking</em></li>
+              <li><span>DW</span><div><strong>Dana Whitfield · Code Reviewer</strong><small>Ready to review diff on request</small></div><em>In room</em></li>
             </ol>
           </div>
         </div>
@@ -232,19 +225,19 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4.5 5v5.5c0 4.8 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.7 7.5-10.5V5L12 2Zm3.6 7.6-4.3 4.3-2.2-2.2 1.1-1.1 1.1 1.1 3.2-3.2 1.1 1.1Z"/></svg>
             </div>
             <span class="orbit-label label-one">No cloud required</span>
-            <span class="orbit-label label-two">Sandboxed tools</span>
-            <span class="orbit-label label-three">Local secrets</span>
+            <span class="orbit-label label-two">Non-root sandboxes</span>
+            <span class="orbit-label label-three">Local SQLite</span>
           </div>
         </div>
         <div class="security-copy">
           <div class="eyebrow"><span></span>Local-first by design</div>
-          <h2>Your agents work for you.<br>Your data does too.</h2>
-          <p>Hive runs on your hardware, stores state locally, and keeps agent execution inside hardened sandboxes. Cloud models are optional—not the architecture.</p>
+          <h2>Your coworkers work for you.<br>Your data stays with you.</h2>
+          <p>Hive runs on your hardware, persists lossless transcripts in local SQLite, and executes code inside hardened non-root Docker containers. Cloud providers are optional—never required.</p>
           <div class="security-grid">
             <div><strong>Network off</strong><span>Sandbox egress is disabled by default.</span></div>
-            <div><strong>Scoped access</strong><span>Tools and repositories are granted per role.</span></div>
-            <div><strong>Secret control</strong><span>Use local storage or environment-backed references.</span></div>
-            <div><strong>Visible work</strong><span>Inspect runs, handoffs, and artifacts as they happen.</span></div>
+            <div><strong>Explicit allowlists</strong><span>Every built-in and MCP tool call is checked per coworker.</span></div>
+            <div><strong>Secret control</strong><span>Store masked keys in <code>0600</code> SQLite or use <code>env:NAME</code> references.</span></div>
+            <div><strong>Lossless transcripts</strong><span>Automatic context compaction keeps long chats sharp without losing history.</span></div>
           </div>
           <a class="text-link dark" href="{{ '/docs/security-and-architecture/' | relative_url }}">Read the security model <span>→</span></a>
         </div>
@@ -253,13 +246,13 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
       <section class="gallery-section">
         <div class="shell">
           <div class="section-heading compact">
-            <div><div class="eyebrow"><span></span>See the whole operation</div><h2>One place to run it all.</h2></div>
-            <p>Agents, teams, models, schedules, tools, and the evidence they produce.</p>
+            <div><div class="eyebrow"><span></span>Inside Hive v2.1</div><h2>Designed for daily focus.</h2></div>
+            <p>Editorial chat with live thinking, Rooms with <code>@mention</code> autocomplete, and MCP-first integrations.</p>
           </div>
           <div class="gallery">
-            <figure class="gallery-wide"><img loading="lazy" src="{{ '/screenshots/6. Staff Tab.png' | relative_url }}" alt="Hive Staff directory"><figcaption>Staff directory</figcaption></figure>
-            <figure><img loading="lazy" src="{{ '/screenshots/2. Pipelines Tab.png' | relative_url }}" alt="Hive pipelines dashboard"><figcaption>Pipelines</figcaption></figure>
-            <figure><img loading="lazy" src="{{ '/screenshots/8. Models Tab - Local.png' | relative_url }}" alt="Hive local models dashboard"><figcaption>Local models</figcaption></figure>
+            <figure class="gallery-wide"><img loading="lazy" src="{{ '/screenshots/v21-chat.png' | relative_url }}" alt="Hive editorial chat with floating composer, Thinking toggle, and Right Inspector"><figcaption>Editorial Chat &amp; Right Inspector</figcaption></figure>
+            <figure><img loading="lazy" src="{{ '/screenshots/v21-room.png' | relative_url }}" alt="Hive Room group chat with @mention autocomplete popover"><figcaption>Rooms &amp; @mention autocomplete</figcaption></figure>
+            <figure><img loading="lazy" src="{{ '/screenshots/v21-skills-mcp.png' | relative_url }}" alt="Hive Skills and MCP servers dashboard showing connected GitHub MCP server"><figcaption>MCP Servers &amp; Skills</figcaption></figure>
           </div>
         </div>
       </section>
@@ -269,7 +262,7 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
         <div>
           <span class="cta-icon">⬡</span>
           <h2>Build your hive.</h2>
-          <p>Download the desktop app or run from source. Your agents are waiting.</p>
+          <p>Download the signed macOS or Linux desktop app, or run from source in two minutes.</p>
           <div class="hero-actions centered">
             <a class="button button-dark" href="{{ '/download/' | relative_url }}">Get the latest release <span>→</span></a>
             <a class="button button-ghost" href="{{ '/docs/' | relative_url }}">Start with the docs <span>→</span></a>
@@ -280,8 +273,8 @@ description: Build a durable AI staff, run specialized agents and multi-agent cr
 
     <footer class="site-footer">
       <div class="shell footer-main">
-        <div><a class="brand footer-brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/hive-icon.svg' | relative_url }}" alt="" width="34" height="34"><span>Hive</span></a><p>Local-first AI agent orchestration.</p></div>
-        <div class="footer-links"><div><strong>Product</strong><a href="#features">Capabilities</a><a href="{{ '/docs/staff/' | relative_url }}">Staff</a><a href="https://github.com/SantiaGoMode/hive/releases">Releases</a></div><div><strong>Learn</strong><a href="{{ '/docs/' | relative_url }}">Documentation</a><a href="{{ '/docs/guides/first-agent/' | relative_url }}">Agent how-to</a><a href="{{ '/docs/guides/pipeline/' | relative_url }}">Workflow how-to</a><a href="{{ '/docs/faq/' | relative_url }}">FAQ</a></div><div><strong>Project</strong><a href="https://github.com/SantiaGoMode/hive">GitHub</a><a href="https://github.com/SantiaGoMode/hive/issues">Issues</a></div></div>
+        <div><a class="brand footer-brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/hive-icon.svg' | relative_url }}" alt="" width="34" height="34"><span>Hive</span></a><p>Local-first AI coworker workspace.</p></div>
+        <div class="footer-links"><div><strong>Product</strong><a href="#features">Capabilities</a><a href="{{ '/docs/rooms/' | relative_url }}">Rooms</a><a href="{{ '/docs/skills-and-mcp/' | relative_url }}">Skills &amp; MCP</a><a href="https://github.com/SantiaGoMode/hive/releases">Releases</a></div><div><strong>Learn</strong><a href="{{ '/docs/' | relative_url }}">Documentation</a><a href="{{ '/docs/guides/first-agent/' | relative_url }}">Coworkers guide</a><a href="{{ '/docs/guides/chat-sessions/' | relative_url }}">Chat &amp; thinking</a><a href="{{ '/docs/faq/' | relative_url }}">FAQ</a></div><div><strong>Project</strong><a href="https://github.com/SantiaGoMode/hive">GitHub</a><a href="https://github.com/SantiaGoMode/hive/issues">Issues</a></div></div>
       </div>
       <div class="shell footer-bottom"><span>© 2026 Hive. Open source under the ISC License.</span><span>Built locally. Runs locally.</span></div>
     </footer>

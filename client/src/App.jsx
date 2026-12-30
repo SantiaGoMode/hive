@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { Layout } from './components/ui/Layout';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { Toaster } from './components/ui/Toast';
@@ -14,14 +14,12 @@ const lazyNamed = (loader, exportName) => lazy(() => (
 
 const Dashboard = lazyNamed(() => import('./pages/Dashboard'), 'Dashboard');
 const ChatPage = lazyNamed(() => import('./pages/ChatPage'), 'ChatPage');
-const ModelsPage = lazyNamed(() => import('./pages/ModelsPage'), 'ModelsPage');
-const PipelinesPage = lazyNamed(() => import('./pages/PipelinesPage'), 'PipelinesPage');
+const RoomPage = lazyNamed(() => import('./pages/RoomPage'), 'RoomPage');
+const AutomationsPage = lazyNamed(() => import('./pages/AutomationsPage'), 'AutomationsPage');
 const SettingsPage = lazyNamed(() => import('./pages/SettingsPage'), 'SettingsPage');
-const SchedulesPage = lazy(() => import('./pages/SchedulesPage'));
 const ColonyPage = lazy(() => import('./pages/ColonyPage'));
 const StaffPage = lazy(() => import('./pages/StaffPage'));
 const SkillsPage = lazy(() => import('./pages/SkillsPage'));
-const WebhooksPage = lazy(() => import('./pages/WebhooksPage'));
 const SetupPage = lazyNamed(() => import('./pages/SetupPage'), 'SetupPage');
 
 // Fresh installs (wizard never completed, zero agents) get routed to /setup
@@ -66,16 +64,24 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/chat/:agentId" element={<ChatPage />} />
-              <Route path="/models" element={<ModelsPage />} />
-              <Route path="/pipelines" element={<PipelinesPage />} />
-              <Route path="/schedules" element={<SchedulesPage />} />
-              {/* /colony, /colony/:teamId, /colony/:teamId/run/:runId — one mounted
-                  component so live SSE streams survive internal navigation. */}
+              <Route path="/room/:roomId" element={<RoomPage />} />
+
+              {/* Consolidated Automations (Schedules + Webhooks) */}
+              <Route path="/automations" element={<AutomationsPage defaultTab="schedules" />} />
+              <Route path="/schedules" element={<AutomationsPage defaultTab="schedules" />} />
+              <Route path="/webhooks" element={<AutomationsPage defaultTab="webhooks" />} />
+              <Route path="/pipelines" element={<Navigate to="/automations" replace />} />
+
+              {/* Skills & MCP */}
+              <Route path="/skills" element={<SkillsPage />} />
+
+              {/* Consolidated Settings (General + Models & Providers + Integrations) */}
+              <Route path="/settings" element={<SettingsPage defaultTab="general" />} />
+              <Route path="/models" element={<SettingsPage defaultTab="models" />} />
+
+              {/* Quiet deep-link routes for background missions & detailed staff history */}
               <Route path="/colony/*" element={<ColonyPage />} />
               <Route path="/staff" element={<StaffPage />} />
-              <Route path="/skills" element={<SkillsPage />} />
-              <Route path="/webhooks" element={<WebhooksPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
               <Route path="/setup" element={<SetupPage />} />
             </Routes>
           </Suspense>

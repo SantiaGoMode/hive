@@ -21,13 +21,13 @@ All of Hive's persistent state lives in the `~/.hive/` directory in your user's 
 
 ```text
 ~/.hive/
-├── hive.db                # SQLite database (agents, staff, lossless chat transcripts, settings, keys) [chmod 0600]
+├── hive.db                # SQLite database (coworkers, rooms, lossless chat transcripts, settings, keys) [chmod 0600]
 ├── auth_token             # Auto-generated UI login token [chmod 0600]
 ├── agents/
 │   └── {agent_id}/
-│       └── MEMORY.md      # Markdown file persisting agent context
+│       └── MEMORY.md      # Markdown file persisting coworker context
 └── shared/
-    └── SHARED.md          # Blackboard file for Colony cross-agent communication
+    └── SHARED.md          # Shared notes across coworkers
 ```
 
 > [!CAUTION]
@@ -40,7 +40,7 @@ All of Hive's persistent state lives in the `~/.hive/` directory in your user's 
 Hive is local-first with [Ollama](https://ollama.com) and supports frontier cloud providers (Anthropic, OpenAI, Google Gemini) natively — no proxy or gateway required.
 
 ### Method A: Local Database (Default)
-In the Hive UI, navigate to **Settings → Cloud Providers** and paste your API keys.
+In the Hive UI, navigate to **Settings → Models & Providers** and paste your API keys.
 - Keys are saved directly to `~/.hive/hive.db` (`chmod 0600`).
 - Keys are masked in the UI and never returned in cleartext by the API.
 - **Override:** Process environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) *always* win over DB settings.
@@ -76,4 +76,4 @@ When you first launch Hive (either via `npm start` or the Desktop app):
 1. It validates your Docker installation (required for sandboxes) and Ollama status.
 2. It generates a `HIVE_AUTH_TOKEN`.
 3. The UI will present an unlock screen. You must paste the token from `~/.hive/auth_token` into this box.
-4. **Client-side:** The Vite React app stores this token in browser local storage and sends it via the `Authorization: Bearer` header for all REST calls and via query parameter `?token=` for WebSockets.
+4. **Client-side:** The Vite React app stores this token in `sessionStorage` and sends it via the `x-hive-auth-token` header for REST calls and the `hive-auth.<base64url>` subprotocol for WebSockets.

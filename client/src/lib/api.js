@@ -81,6 +81,15 @@ export const api = {
   getAgentMemory: (id) => req('GET', `/agents/${id}/memory`),
   updateAgentMemory: (id, content) => req('PUT', `/agents/${id}/memory`, { content }),
   clearAgentMemory: (id) => req('DELETE', `/agents/${id}/memory`),
+  getAgentStats: (id) => req('GET', `/agents/${id}/stats`),
+
+  // Rooms (coworker group chats)
+  getRooms: () => req('GET', '/rooms'),
+  getRoom: (id) => req('GET', `/rooms/${id}`),
+  createRoom: (data) => req('POST', '/rooms', data),
+  updateRoom: (id, data) => req('PUT', `/rooms/${id}`, data),
+  deleteRoom: (id) => req('DELETE', `/rooms/${id}`),
+  clearRoomMessages: (id) => req('DELETE', `/rooms/${id}/messages`),
 
   // Sessions
   getSessions: (agentId) => req('GET', `/sessions/${agentId}`),
@@ -288,8 +297,12 @@ export const api = {
 // Derive ws/wss from the page protocol — a hardcoded ws:// is blocked as
 // mixed content when the app is served over HTTPS (e.g. via ngrok).
 export const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/chat`;
+export const ROOM_WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/room`;
 export function buildWebSocketUrl(agentId) {
   return `${WS_URL}/${agentId}`;
+}
+export function buildRoomWebSocketUrl(roomId) {
+  return `${ROOM_WS_URL}/${roomId}`;
 }
 
 export function buildWebSocketProtocols() {

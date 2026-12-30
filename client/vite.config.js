@@ -60,7 +60,7 @@ export default defineConfig({
         timeout: 0,
         proxyTimeout: 0,
       },
-      '/ws/chat': { target: 'ws://localhost:3001', ws: true },
+      '/ws': { target: 'ws://localhost:3001', ws: true },
     },
   },
 });

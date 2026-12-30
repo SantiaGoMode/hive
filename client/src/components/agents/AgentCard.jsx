@@ -1,9 +1,9 @@
-import { MessageSquare, Edit2, Trash2, Clock, Download } from 'lucide-react';
+import { MessageSquare, Edit2, Trash2, Clock, Download, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { AgentAvatar } from './AgentAvatar';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { formatDate, download } from '../../lib/utils';
+import { cn, formatDate, download } from '../../lib/utils';
 import { useActivityStore } from '../../stores/activityStore';
 import { modelBadge } from '../../lib/modelLabels';
 
@@ -17,18 +17,35 @@ export function AgentCard({ agent, onEdit, onDelete }) {
   const isStreaming = useActivityStore(s => s.statuses[agent.id] === 'streaming');
   const model = agent.model ? modelBadge(agent.model) : null;
 
-  const handleExport = () => {
+  const handleExport = (e) => {
+    e.stopPropagation();
     const data = Object.fromEntries(EXPORT_FIELDS.map(k => [k, agent[k] ?? null]));
     download(JSON.stringify(data, null, 2), `${agent.name.replace(/\s+/g, '-').toLowerCase()}.agent.json`, 'application/json');
   };
 
   return (
-    <div className="group bg-gray-900 border border-gray-800 rounded-xl p-5 flex flex-col gap-3 hover:border-gray-700 transition-colors">
+    <div
+      className="group bg-[var(--hive-surface)] border border-[var(--hive-border)] hover:border-[var(--hive-border-strong)] rounded-2xl p-4 flex flex-col gap-3 transition-all"
+    >
       {/* Header */}
-      <div className="flex items-start gap-3">
-        <AgentAvatar name={agent.name} color={agent.avatar_color} />
+      <div className="relative flex items-start gap-3">
+        <div className="relative flex-shrink-0">
+          <AgentAvatar name={agent.name} color={agent.avatar_color} size={38} />
+          <span
+            title={isStreaming ? 'Working' : agent.last_active ? 'Available' : 'New'}
+            className={cn(
+              'absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[var(--hive-surface)]',
+              isStreaming
+                ? 'bg-amber-400 animate-pulse'
+                : agent.last_active
+                  ? 'bg-emerald-500'
+                  : 'bg-gray-600',
+            )}
+          />
+        </div>
+
         <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-gray-100 truncate">{agent.name}</h3>
+          <h3 className="font-semibold text-sm text-gray-100 truncate">{agent.name}</h3>
           {agent.persona_role ? (
             <p className="text-xs font-medium mt-0.5 truncate" style={{ color: agent.avatar_color }}>
               {agent.persona_role}
@@ -38,19 +55,22 @@ export function AgentCard({ agent, onEdit, onDelete }) {
           ) : null}
         </div>
 
-        {/* Activity dot */}
-        {isStreaming ? (
-          <div className="w-2 h-2 rounded-full bg-blue-400 mt-1 flex-shrink-0 animate-pulse" title="Streaming" />
-        ) : agent.last_active ? (
-          <div className="w-2 h-2 rounded-full bg-green-500 mt-1 flex-shrink-0" title="Idle" />
-        ) : (
-          <div className="w-2 h-2 rounded-full bg-gray-600 mt-1 flex-shrink-0" title="Never used" />
-        )}
+        <div className="absolute right-0 top-0 hidden group-hover:flex group-focus-within:flex items-center gap-0.5 bg-[var(--hive-surface)] pl-1 rounded-lg">
+          <Button size="icon" variant="ghost" onClick={() => onEdit(agent)} title="Edit agent" className="w-7 h-7">
+            <Edit2 size={13} />
+          </Button>
+          <Button size="icon" variant="ghost" onClick={handleExport} title="Export agent config" className="w-7 h-7">
+            <Download size={13} />
+          </Button>
+          <Button size="icon" variant="ghost" onClick={() => onDelete(agent)} title="Delete agent" className="w-7 h-7">
+            <Trash2 size={13} className="text-red-400" />
+          </Button>
+        </div>
       </div>
 
       {agent.persona_role && model && (
         <div className="-mt-1">
-          <Badge color={model.color} className="max-w-full truncate" title={model.title}>{model.text}</Badge>
+          <Badge color={model.color} className="max-w-full truncate text-[11px]" title={model.title}>{model.text}</Badge>
         </div>
       )}
 
@@ -65,40 +85,47 @@ export function AgentCard({ agent, onEdit, onDelete }) {
           {agent.skills.slice(0, 3).map(skill => (
             <span
               key={skill}
-              className="px-1.5 py-0.5 text-[11px] rounded bg-teal-600/15 border border-teal-500/30 text-teal-300 truncate max-w-[140px]"
+              className="px-2 py-0.5 text-[11px] rounded-full bg-teal-600/15 border border-teal-500/25 text-teal-300 truncate max-w-[140px]"
               title={skill}
             >
               {skill}
             </span>
           ))}
           {agent.skills.length > 3 && (
-            <span className="px-1.5 py-0.5 text-[11px] rounded bg-gray-800 border border-gray-700 text-gray-400">
+            <span className="px-2 py-0.5 text-[11px] rounded-full bg-[var(--hive-elevated)] border border-[var(--hive-border-strong)] text-gray-400">
               +{agent.skills.length - 3}
             </span>
           )}
         </div>
       )}
 
-      {agent.last_active && (
-        <div className="flex items-center gap-1.5 text-xs text-gray-500">
-          <Clock size={12} />
-          <span>{formatDate(agent.last_active)}</span>
+      <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-[var(--hive-border)]">
+        <div className="flex items-center gap-1.5 text-[11px] text-gray-500 min-w-0">
+          {agent.last_active ? (
+            <>
+              <Clock size={11} className="flex-shrink-0" />
+              <span className="truncate">{formatDate(agent.last_active)}</span>
+            </>
+          ) : (
+            <span className="text-gray-600">Ready</span>
+          )}
         </div>
-      )}
 
-      <div className="flex gap-2 mt-auto pt-1">
-        <Button size="sm" className="flex-1" onClick={() => navigate(`/chat/${agent.id}`)}>
-          <MessageSquare size={14} /> Chat
-        </Button>
-        <Button size="icon" variant="ghost" onClick={() => onEdit(agent)} title="Edit agent">
-          <Edit2 size={14} />
-        </Button>
-        <Button size="icon" variant="ghost" onClick={handleExport} title="Export agent config">
-          <Download size={14} />
-        </Button>
-        <Button size="icon" variant="ghost" onClick={() => onDelete(agent)} title="Delete agent">
-          <Trash2 size={14} className="text-red-400" />
-        </Button>
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => navigate(`/chat/${agent.id}`, { state: { view: 'profile' } })}
+            title="View coworker profile & metrics"
+            aria-label={`View ${agent.name} profile`}
+            className="w-8 h-8 rounded-lg text-gray-400 hover:text-gray-100"
+          >
+            <UserRound size={14} />
+          </Button>
+          <Button size="sm" onClick={() => navigate(`/chat/${agent.id}`)} className="rounded-lg">
+            <MessageSquare size={13} /> Chat
+          </Button>
+        </div>
       </div>
     </div>
   );

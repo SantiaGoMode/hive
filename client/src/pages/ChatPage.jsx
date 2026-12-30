@@ -1,39 +1,378 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useLocation, Link } from 'react-router-dom';
-import { ArrowLeft, History, Edit2, Plus, Download } from 'lucide-react';
+import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
+import {
+  History, SlidersHorizontal, Plus, Download, PanelRight,
+  Brain, FolderOpen, Save, Trash2, RefreshCw, Play, RotateCcw,
+  FileCode2, Wrench, Sparkles, X, MessageSquare, UserRound,
+} from 'lucide-react';
 import { api } from '../lib/api';
 import { ChatWindow } from '../components/chat/ChatWindow';
 import { SessionList } from '../components/sessions/SessionList';
 import { AgentEditor } from '../components/agents/AgentEditor';
+import { CoworkerProfileView } from '../components/agents/CoworkerProfileView';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { AgentAvatar } from '../components/agents/AgentAvatar';
-import { download, exportMarkdown, formatDate } from '../lib/utils';
+import { cn, download, exportMarkdown, formatDate } from '../lib/utils';
 import { modelBadge } from '../lib/modelLabels';
+import { toast } from '../stores/toastStore';
+
+function InspectorMemoryTab({ agentId }) {
+  const [content, setContent] = useState('');
+  const [savedContent, setSavedContent] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.getAgentMemory(agentId);
+      const text = typeof res === 'string' ? res : (res?.content || '');
+      setContent(text);
+      setSavedContent(text);
+    } catch {
+      setContent('');
+      setSavedContent('');
+    } finally {
+      setLoading(false);
+    }
+  }, [agentId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const dirty = content !== savedContent;
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await api.updateAgentMemory(agentId, content);
+      setSavedContent(content);
+      toast.success('Memory saved');
+    } catch (e) {
+      toast.error(e.message || 'Failed to save memory');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClear = async () => {
+    setSaving(true);
+    try {
+      await api.clearAgentMemory(agentId);
+      setContent('');
+      setSavedContent('');
+      toast.success('Memory cleared');
+    } catch (e) {
+      toast.error(e.message || 'Failed to clear memory');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <p className="text-xs text-gray-500 text-center py-8">Loading memory…</p>;
+
+  return (
+    <div className="flex flex-col h-full gap-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] text-gray-500">
+          Persistent notes in <code className="font-mono text-gray-400">MEMORY.md</code>
+        </p>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={load}
+            title="Reload memory"
+            className="p-1 text-gray-500 hover:text-gray-200 rounded hover:bg-[var(--hive-surface-hover)] transition-colors"
+          >
+            <RefreshCw size={12} />
+          </button>
+          {savedContent && (
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={saving}
+              title="Clear memory"
+              className="p-1 text-gray-500 hover:text-red-400 rounded hover:bg-[var(--hive-surface-hover)] transition-colors disabled:opacity-40"
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <textarea
+        value={content}
+        onChange={e => setContent(e.target.value)}
+        placeholder="No memories recorded yet. Add facts, preferences, or project conventions for this coworker…"
+        className="flex-1 min-h-[240px] w-full bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-xl p-3 text-xs font-mono text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[var(--hive-border-strong)] resize-none leading-relaxed"
+      />
+
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-gray-500 font-mono">
+          {content.length.toLocaleString()} chars
+        </span>
+        <Button size="sm" onClick={handleSave} disabled={!dirty || saving}>
+          <Save size={12} /> {saving ? 'Saving…' : 'Save memory'}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function InspectorWorkspaceTab({ agent }) {
+  const hasSandbox = Array.isArray(agent.tools) && agent.tools.includes('sandbox');
+  const [sandboxStatus, setSandboxStatus] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [loadingSandbox, setLoadingSandbox] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [previewFile, setPreviewFile] = useState(null); // { path, content }
+
+  const refreshSandbox = useCallback(async () => {
+    if (!hasSandbox) return;
+    setLoadingSandbox(true);
+    try {
+      const [st, f] = await Promise.all([
+        api.getSandboxStatus(agent.id).catch(() => null),
+        api.getSandboxFiles(agent.id).catch(() => ({ files: [] })),
+      ]);
+      setSandboxStatus(st);
+      setFiles(Array.isArray(f?.files) ? f.files : []);
+    } finally {
+      setLoadingSandbox(false);
+    }
+  }, [agent.id, hasSandbox]);
+
+  useEffect(() => { refreshSandbox(); }, [refreshSandbox]);
+
+  const handleStart = async () => {
+    setActing(true);
+    try {
+      await api.startSandbox(agent.id);
+      toast.success('Sandbox started');
+      await refreshSandbox();
+    } catch (e) {
+      toast.error(e.message || 'Failed to start sandbox');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleReset = async () => {
+    setActing(true);
+    try {
+      await api.resetSandbox(agent.id);
+      setPreviewFile(null);
+      toast.success('Sandbox reset');
+      await refreshSandbox();
+    } catch (e) {
+      toast.error(e.message || 'Failed to reset sandbox');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const openFile = async (filePath) => {
+    try {
+      const res = await api.getSandboxFile(agent.id, filePath);
+      setPreviewFile({ path: filePath, content: res?.content ?? '' });
+    } catch (e) {
+      toast.error(e.message || 'Could not read file');
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 text-xs">
+      {/* Identity summary */}
+      {(agent.personality || agent.description) && (
+        <div className="rounded-xl bg-[var(--hive-surface)] border border-[var(--hive-border)] p-3">
+          <p className="text-[11px] font-medium text-gray-400 mb-1">Working Style</p>
+          <p className="text-gray-300 leading-relaxed">{agent.personality || agent.description}</p>
+        </div>
+      )}
+
+      {/* Skills */}
+      <div>
+        <p className="text-[11px] font-medium text-gray-400 mb-2 flex items-center gap-1.5">
+          <Sparkles size={11} /> Skills
+        </p>
+        {Array.isArray(agent.skills) && agent.skills.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {agent.skills.map(skill => (
+              <span
+                key={skill}
+                className="px-2 py-0.5 rounded-full bg-teal-500/10 border border-teal-500/25 text-teal-300 text-[11px]"
+              >
+                {skill}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-gray-500">No skills attached</p>
+        )}
+      </div>
+
+      {/* Tool groups */}
+      <div>
+        <p className="text-[11px] font-medium text-gray-400 mb-2 flex items-center gap-1.5">
+          <Wrench size={11} /> Tool Groups
+        </p>
+        {Array.isArray(agent.tools) && agent.tools.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {agent.tools.map(t => (
+              <span
+                key={t}
+                className="px-2 py-0.5 rounded-md bg-[var(--hive-surface)] border border-[var(--hive-border-strong)] text-gray-300 font-mono text-[11px]"
+              >
+                {t}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-gray-500">Chat only (no tools enabled)</p>
+        )}
+      </div>
+
+      {/* Sandbox files */}
+      {hasSandbox && (
+        <div className="pt-2 border-t border-[var(--hive-border)] flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-gray-400 flex items-center gap-1.5">
+              <FolderOpen size={11} /> Sandbox Workspace
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={refreshSandbox}
+                disabled={loadingSandbox}
+                title="Refresh workspace"
+                className="p-1 text-gray-500 hover:text-gray-200 rounded hover:bg-[var(--hive-surface-hover)]"
+              >
+                <RefreshCw size={11} className={loadingSandbox ? 'animate-spin' : ''} />
+              </button>
+              {!sandboxStatus?.running && (
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  disabled={acting}
+                  title="Start sandbox"
+                  className="p-1 text-emerald-400 hover:text-emerald-300 rounded hover:bg-[var(--hive-surface-hover)]"
+                >
+                  <Play size={11} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleReset}
+                disabled={acting}
+                title="Reset sandbox"
+                className="p-1 text-gray-500 hover:text-red-400 rounded hover:bg-[var(--hive-surface-hover)]"
+              >
+                <RotateCcw size={11} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-gray-500">
+            <span className={cn('w-1.5 h-1.5 rounded-full', sandboxStatus?.running ? 'bg-emerald-400' : 'bg-gray-600')} />
+            <span>{sandboxStatus?.running ? 'Container running' : 'Container stopped'}</span>
+          </div>
+
+          {previewFile ? (
+            <div className="rounded-xl bg-[var(--hive-surface)] border border-[var(--hive-border)] overflow-hidden">
+              <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[var(--hive-border)]">
+                <span className="font-mono text-[11px] text-gray-300 truncate">{previewFile.path}</span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewFile(null)}
+                  className="p-0.5 text-gray-500 hover:text-gray-200"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <pre className="p-2.5 text-[11px] font-mono text-gray-300 overflow-auto max-h-60 whitespace-pre-wrap break-words">
+                {previewFile.content || '(empty file)'}
+              </pre>
+            </div>
+          ) : files.length === 0 ? (
+            <p className="text-gray-600">No workspace files yet</p>
+          ) : (
+            <div className="flex flex-col gap-0.5 max-h-56 overflow-y-auto">
+              {files.slice(0, 60).map((f) => {
+                const filePath = typeof f === 'string' ? f : f.path;
+                const isDir = typeof f === 'object' && f.type === 'dir';
+                return (
+                  <button
+                    key={filePath}
+                    type="button"
+                    disabled={isDir}
+                    onClick={() => !isDir && openFile(filePath)}
+                    className="flex items-center gap-1.5 px-2 py-1 rounded-md text-left text-gray-300 hover:bg-[var(--hive-surface-hover)] disabled:opacity-60 font-mono text-[11px] truncate"
+                  >
+                    <FileCode2 size={11} className="text-gray-500 flex-shrink-0" />
+                    <span className="truncate">{filePath}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ChatPage() {
   const { agentId } = useParams();
   const location = useLocation();
-  const [agent, setAgent]               = useState(null);
-  const [loading, setLoading]           = useState(true);
-  const [showHistory, setShowHistory]   = useState(false);
-  const [editOpen, setEditOpen]         = useState(false);
+  const navigate = useNavigate();
 
-  // Chat session state — lifted here so SessionList can load into ChatWindow
-  const [chatKey, setChatKey]           = useState(0);  // bump to reset ChatWindow
+  const [agent, setAgent] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [activeView, setActiveView] = useState(() => (location.state?.view === 'profile' ? 'profile' : 'chat'));
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState('threads'); // 'threads' | 'memory' | 'workspace'
+  const [editOpen, setEditOpen] = useState(false);
+
+  // Chat session state — lifted here so SessionList & CoworkerSidebar can load into ChatWindow
+  const [chatKey, setChatKey] = useState(0);
   const [initialMessages, setInitialMessages] = useState([]);
   const [initialSessionId, setInitialSessionId] = useState(null);
-  const [sessionListKey, setSessionListKey]     = useState(0); // bump to refresh list
-  const chatMessagesRef = useRef([]);  // kept in sync by ChatWindow via onMessagesChange
+  const [initialPrompt, setInitialPrompt] = useState(null);
+  const [sessionListKey, setSessionListKey] = useState(0);
+  const chatMessagesRef = useRef([]);
 
   const loadAgent = useCallback(() => {
     setLoading(true);
-    api.getAgent(agentId).then(a => { setAgent(a); setLoading(false); }).catch(() => setLoading(false));
+    api.getAgent(agentId)
+      .then(a => { setAgent(a); setLoading(false); })
+      .catch(() => { setAgent(null); setLoading(false); });
   }, [agentId]);
 
   useEffect(() => { loadAgent(); }, [loadAgent]);
 
-  // Auto-load a session when navigated here from search results
+  // Reset conversation state when switching coworkers unless navigating with a specific sessionId.
+  useEffect(() => {
+    setActiveView(location.state?.view === 'profile' ? 'profile' : 'chat');
+    if (!location.state?.sessionId) {
+      setInitialMessages([]);
+      setInitialSessionId(null);
+      setChatKey(k => k + 1);
+    }
+  }, [agentId, location.state?.newChat, location.state?.sessionId, location.state?.view]);
+
+  // Capture an initialPrompt sent from Home's prompt-first composer, then clear route state
+  // so browser refresh doesn't re-send it.
+  useEffect(() => {
+    const prompt = location.state?.initialPrompt;
+    if (!prompt || typeof prompt !== 'string') return;
+    setInitialMessages([]);
+    setInitialSessionId(null);
+    setInitialPrompt(prompt);
+    setChatKey(k => k + 1);
+    navigate(location.pathname, { replace: true, state: {} });
+  }, [location.pathname, location.state?.initialPrompt, navigate]);
+
+  // Auto-load a session when navigated here from sidebar or search results
   useEffect(() => {
     const sessId = location.state?.sessionId;
     if (!sessId) return;
@@ -41,6 +380,7 @@ export function ChatPage() {
       .then(session => {
         setInitialMessages(session.messages.map(m => ({ ...m, timestamp: m.timestamp || Date.now() })));
         setInitialSessionId(sessId);
+        setInitialPrompt(null);
         setChatKey(k => k + 1);
       })
       .catch(() => {});
@@ -49,6 +389,7 @@ export function ChatPage() {
   const startNewChat = useCallback(() => {
     setInitialMessages([]);
     setInitialSessionId(null);
+    setInitialPrompt(null);
     setChatKey(k => k + 1);
   }, []);
 
@@ -57,8 +398,8 @@ export function ChatPage() {
       const session = await api.getSession(agentId, sessId);
       setInitialMessages(session.messages.map(m => ({ ...m, timestamp: m.timestamp || Date.now() })));
       setInitialSessionId(sessId);
+      setInitialPrompt(null);
       setChatKey(k => k + 1);
-      setShowHistory(false);
     } catch {
       setInitialMessages([]);
     }
@@ -66,14 +407,20 @@ export function ChatPage() {
 
   const handleSessionSaved = useCallback(() => {
     setSessionListKey(k => k + 1);
-  }, []);
+    try {
+      window.dispatchEvent(new CustomEvent('hive:session-saved', { detail: { agentId } }));
+    } catch { /* ignore in non-browser env */ }
+  }, [agentId]);
 
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === 'n') { e.preventDefault(); startNewChat(); }
-      if (mod && e.key === 'h') { e.preventDefault(); setShowHistory(v => !v); }
+      if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); startNewChat(); }
+      if (mod && (e.key.toLowerCase() === 'h' || e.key.toLowerCase() === 'i')) {
+        e.preventDefault();
+        setInspectorOpen(v => !v);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -96,92 +443,185 @@ export function ChatPage() {
     }
   }, [agentId, agent, initialSessionId]);
 
-  if (loading) return <div className="flex items-center justify-center h-64 text-gray-500">Loading…</div>;
-  if (!agent)  return (
+  if (loading) return <div className="flex items-center justify-center h-64 text-sm text-gray-500">Loading coworker…</div>;
+  if (!agent) return (
     <div className="flex flex-col items-center justify-center h-64 gap-3 text-gray-500">
-      <p>Agent not found</p>
+      <p className="text-sm">Coworker not found</p>
       <div className="flex gap-4 text-sm">
-        <Link to="/" className="text-blue-400 hover:text-blue-300">Pick or create an agent</Link>
+        <Link to="/" className="text-blue-400 hover:text-blue-300">Return to Home</Link>
         <Link to="/models" className="text-blue-400 hover:text-blue-300">Browse models</Link>
       </div>
     </div>
   );
+
   const model = agent.model ? modelBadge(agent.model) : null;
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-800 bg-gray-900/50 sticky top-0 z-10">
-        <Link to="/" className="p-1.5 text-gray-400 hover:text-gray-100 rounded-md hover:bg-gray-800 transition-colors">
-          <ArrowLeft size={18} />
-        </Link>
-        <AgentAvatar name={agent.name} color={agent.avatar_color} size={32} />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-gray-100 truncate">{agent.name}</span>
-            {agent.persona_role && (
-              <span className="text-xs font-medium truncate hidden sm:inline" style={{ color: agent.avatar_color }}>
-                {agent.persona_role}
-              </span>
-            )}
-            {model && <Badge color={model.color} className="text-xs max-w-xs truncate" title={model.title}>{model.text}</Badge>}
-          </div>
-          {agent.personality && (
-            <p className="text-xs text-gray-500 truncate mt-0.5" title={agent.personality}>
-              {agent.personality}
-            </p>
+    <div className="flex flex-col h-full bg-[var(--hive-bg)]">
+      {/* Minimal OpenBot-style sticky chat header */}
+      <header className="h-12 flex items-center gap-3 px-4 border-b border-[var(--hive-border)] bg-[var(--hive-bg)]/90 backdrop-blur sticky top-0 z-10 flex-shrink-0">
+        <AgentAvatar name={agent.name} color={agent.avatar_color} size={28} />
+        <div className="flex-1 min-w-0 flex items-center gap-2">
+          <span className="font-semibold text-sm text-gray-100 truncate">{agent.name}</span>
+          {agent.persona_role && (
+            <span
+              className="text-xs font-medium truncate hidden sm:inline"
+              style={{ color: agent.avatar_color }}
+            >
+              {agent.persona_role}
+            </span>
+          )}
+          {model && (
+            <Badge color={model.color} className="text-[11px] max-w-[180px] truncate hidden md:inline-flex" title={model.title}>
+              {model.text}
+            </Badge>
           )}
         </div>
-        <Button size="sm" variant="ghost" onClick={startNewChat} title="New chat (⌘N)">
-          <Plus size={14} /> New Chat
-        </Button>
-        {/* group-focus-within keeps the menu reachable by keyboard, not just hover */}
-        <div className="relative group">
-          <Button size="icon" variant="ghost" title="Export conversation" aria-haspopup="menu">
-            <Download size={16} />
-          </Button>
-          <div className="absolute right-0 top-full mt-1 hidden group-hover:flex group-focus-within:flex flex-col bg-gray-800 border border-gray-700 rounded-lg shadow-xl overflow-hidden z-20 min-w-[100px]" role="menu">
-            <button role="menuitem" onClick={() => handleExport('md')} className="px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 focus:bg-gray-700 text-left">Markdown</button>
-            <button role="menuitem" onClick={() => handleExport('json')} className="px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 focus:bg-gray-700 text-left">JSON</button>
-          </div>
-        </div>
-        <Button size="icon" variant="ghost" onClick={() => setShowHistory(!showHistory)} title="Session history (⌘H)">
-          <History size={16} />
-        </Button>
-        <Button size="icon" variant="ghost" onClick={() => setEditOpen(true)} title="Edit agent">
-          <Edit2 size={16} />
-        </Button>
-      </div>
 
-      <div className="flex flex-1 overflow-hidden">
-        {/* Chat */}
-        <div className={`flex-1 overflow-hidden flex flex-col ${showHistory ? 'border-r border-gray-800' : ''}`}>
+        <div className="flex items-center gap-1 flex-shrink-0">
+          {/* OpenBot-style Chat | Profile view toggle */}
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--hive-surface)] border border-[var(--hive-border)] mr-1">
+            {[
+              { id: 'chat', label: 'Chat', icon: MessageSquare },
+              { id: 'profile', label: 'Profile', icon: UserRound },
+            ].map(({ id, label, icon }) => {
+              const ViewIcon = icon;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveView(id)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+                    activeView === id
+                      ? 'bg-[var(--hive-surface-hover)] text-gray-100'
+                      : 'text-gray-400 hover:text-gray-200',
+                  )}
+                >
+                  <ViewIcon size={12} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeView === 'chat' && (
+            <>
+              <Button size="sm" variant="ghost" onClick={startNewChat} title="New chat (⌘N)">
+                <Plus size={14} /> <span className="hidden md:inline">New chat</span>
+              </Button>
+
+              {/* Export dropdown */}
+              <div className="relative group">
+                <Button size="icon" variant="ghost" title="Export conversation" aria-haspopup="menu">
+                  <Download size={15} />
+                </Button>
+                <div
+                  className="absolute right-0 top-full mt-1 hidden group-hover:flex group-focus-within:flex flex-col bg-[var(--hive-elevated)] border border-[var(--hive-border-strong)] rounded-lg shadow-xl overflow-hidden z-20 min-w-[112px]"
+                  role="menu"
+                >
+                  <button role="menuitem" onClick={() => handleExport('md')} className="px-3.5 py-2 text-xs text-gray-200 hover:bg-[var(--hive-surface-hover)] focus:bg-[var(--hive-surface-hover)] text-left">
+                    Markdown
+                  </button>
+                  <button role="menuitem" onClick={() => handleExport('json')} className="px-3.5 py-2 text-xs text-gray-200 hover:bg-[var(--hive-surface-hover)] focus:bg-[var(--hive-surface-hover)] text-left">
+                    JSON
+                  </button>
+                </div>
+              </div>
+
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={() => setInspectorOpen(v => !v)}
+                title="Coworker inspector (⌘I / ⌘H)"
+                aria-label="Toggle coworker inspector"
+                aria-pressed={inspectorOpen}
+                className={inspectorOpen ? 'bg-[var(--hive-surface-hover)] text-gray-100' : ''}
+              >
+                <PanelRight size={15} />
+              </Button>
+            </>
+          )}
+
+          <Button size="icon" variant="ghost" onClick={() => setEditOpen(true)} title="Configure coworker">
+            <SlidersHorizontal size={15} />
+          </Button>
+        </div>
+      </header>
+
+      {activeView === 'profile' ? (
+        <CoworkerProfileView
+          agent={agent}
+          onAgentUpdated={loadAgent}
+          onOpenEditor={() => setEditOpen(true)}
+          onSelectSession={(sessId) => {
+            setActiveView('chat');
+            loadSession(sessId);
+          }}
+        />
+      ) : (
+        <div className="flex flex-1 overflow-hidden">
+        {/* Main chat column */}
+        <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
           <ChatWindow
             key={chatKey}
             agent={agent}
             initialMessages={initialMessages}
             initialSessionId={initialSessionId}
+            initialPrompt={initialPrompt}
+            onInitialPromptConsumed={() => setInitialPrompt(null)}
             onSessionSaved={handleSessionSaved}
             onMessagesChange={msgs => { chatMessagesRef.current = msgs; }}
           />
         </div>
 
-        {/* Session history drawer */}
-        {showHistory && (
-          <div className="w-80 flex flex-col overflow-hidden">
-            <div className="px-4 py-3 border-b border-gray-800">
-              <h3 className="text-sm font-semibold text-gray-300">Session History</h3>
+        {/* Slide-out Right Inspector (Threads / Memory / Workspace) */}
+        {inspectorOpen && (
+          <aside
+            aria-label="Coworker inspector"
+            className="w-80 flex-shrink-0 bg-[var(--hive-sidebar)] border-l border-[var(--hive-border)] flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center gap-1 px-2.5 py-2 border-b border-[var(--hive-border)] flex-shrink-0">
+              {[
+                { id: 'threads', label: 'Threads', icon: History },
+                { id: 'memory', label: 'Memory', icon: Brain },
+                { id: 'workspace', label: 'Workspace', icon: FolderOpen },
+              ].map(({ id, label, icon }) => {
+                const TabIcon = icon;
+                return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setInspectorTab(id)}
+                  className={cn(
+                    'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors',
+                    inspectorTab === id
+                      ? 'bg-[var(--hive-surface-hover)] text-gray-100'
+                      : 'text-gray-500 hover:text-gray-200 hover:bg-[var(--hive-surface)]',
+                  )}
+                >
+                  <TabIcon size={12} />
+                  <span>{label}</span>
+                </button>
+                );
+              })}
             </div>
+
             <div className="flex-1 overflow-y-auto p-3">
-              <SessionList
-                key={sessionListKey}
-                agentId={agentId}
-                onContinue={loadSession}
-              />
+              {inspectorTab === 'threads' && (
+                <SessionList
+                  key={sessionListKey}
+                  agentId={agentId}
+                  onContinue={loadSession}
+                />
+              )}
+              {inspectorTab === 'memory' && <InspectorMemoryTab agentId={agentId} />}
+              {inspectorTab === 'workspace' && <InspectorWorkspaceTab agent={agent} />}
             </div>
-          </div>
+          </aside>
         )}
-      </div>
+        </div>
+      )}
 
       <AgentEditor
         open={editOpen}

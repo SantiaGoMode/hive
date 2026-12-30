@@ -1,23 +1,33 @@
 ---
 layout: guide
-title: Agents and tools
-description: Create specialized agents, assign capabilities, and run code safely inside hardened sandboxes.
+title: Coworkers and tools
+description: Hire Workday-style AI coworkers with live scorecards, assign capabilities, and run code safely inside hardened sandboxes.
 nav_order: 2
 section: Capabilities
 permalink: /docs/agents-and-tools/
-previous_url: /docs/staff/
-previous_label: Staff
-next_url: /docs/colony-missions/
-next_label: Colony missions
+previous_url: /docs/getting-started/
+previous_label: Getting started
+next_url: /docs/rooms/
+next_label: Rooms (group chats)
 ---
 
-This chapter details how Agents function internally, the specifics of the Docker Sandbox, and the exact constraints of the built-in toolset.
+This chapter details how Coworkers work in Hive, their Workday-style Profile & Scorecard view, the Docker Sandbox, and the built-in + MCP toolsets.
+
+![Hive Coworker Profile and Scorecard]({{ '/screenshots/v21-profile.png' | relative_url }})
 
 ---
 
-## 1. Agent Anatomy
+## 1. Coworker Profiles & Hiring
 
-An Agent in Hive is defined by a portable JSON structure (often saved as `.agent.json` on export).
+Hire a ready-made coworker from the **Hire** modal (8 curated starter roles: Software Engineer, Code Reviewer, Research Analyst, Product Manager, Editorial Writer, Strategy & Data Analyst, Executive Assistant, QA & Security Engineer) or create a custom coworker from scratch.
+
+Toggle between **Chat** and **Profile** in any coworker's header to view and edit:
+- **Identity & Working Style:** Name, role/title, badge color, assigned model, and personality.
+- **Performance & Activity Scorecard:** Live counts of conversations, DM + Room replies, tool calls executed, token output, and average tokens/sec (`GET /api/agents/:id/stats`).
+- **Capabilities & Rooms:** Active skills, tool groups, rooms they participate in, and scheduled runs.
+- **Persistent Memory:** Live-editable `MEMORY.md` carried across conversations.
+
+Each coworker is also portable as `.agent.json` on export:
 
 ```json
 {
@@ -85,9 +95,9 @@ Used for coding, searching, testing, and targeted file edits.
 Hive integrates the official `@modelcontextprotocol/sdk` to attach external tool servers to your agents over **stdio** or **Streamable HTTP** (with SSE fallback), including cursor pagination and live `tools/list_changed` refresh.
 
 ### Adding an MCP Server
-1. Go to **Settings → MCP Servers**.
-2. Define the transport (`stdio` or `http`).
+1. Go to **Skills & MCP** (opens on the **MCP Servers** tab by default).
+2. Define the transport (`stdio` or `http`), or pick a built-in preset (GitHub, Filesystem, Postgres, Slack, etc.).
 3. **Command/Args**: e.g., `npx`, `-y`, `@modelcontextprotocol/server-filesystem`, `/path/to/expose`.
 4. **Environment Variables**: Pass `env:MY_SECRET` to safely resolve secrets at runtime. Stdio child processes receive a minimal scrubbed environment so unrelated host secrets are never leaked to MCP servers.
 
-Once configured, toggle the MCP server on for a specific agent in the Agent editing UI. The agent will immediately gain access to all tools exposed by that server.
+Once configured, toggle the MCP server on for a coworker in **Profile → Prompt, Tools & Advanced → Tools**. They immediately gain access to every tool exposed by that server.

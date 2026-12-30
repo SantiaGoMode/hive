@@ -669,6 +669,40 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 30,
+    name: 'coworker group chat rooms and messages',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS chat_rooms (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          topic TEXT DEFAULT '',
+          member_ids TEXT NOT NULL DEFAULT '[]',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_chat_rooms_updated ON chat_rooms(updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS chat_room_messages (
+          id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+          seq INTEGER NOT NULL,
+          role TEXT NOT NULL,
+          agent_id TEXT,
+          agent_name TEXT,
+          agent_role TEXT,
+          agent_color TEXT,
+          content TEXT NOT NULL DEFAULT '',
+          thinking TEXT,
+          tool_events_json TEXT,
+          created_at INTEGER NOT NULL,
+          UNIQUE(room_id, seq)
+        );
+        CREATE INDEX IF NOT EXISTS idx_chat_room_messages_room_seq ON chat_room_messages(room_id, seq);
+      `);
+    },
+  },
 ];
 
 const LATEST_VERSION = MIGRATIONS.reduce((max, m) => Math.max(max, m.version), 0);

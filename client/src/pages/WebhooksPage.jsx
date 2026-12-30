@@ -31,7 +31,7 @@ const defaultAction = () => ({
   label: '',
   enabled: true,
   event_type: '',
-  target_type: 'pipeline',
+  target_type: 'agent',
   pipeline_id: '',
   agent_id: '',
   prompt: '{input}',
@@ -158,7 +158,7 @@ function WebhookEditor({ open, webhook, onClose, onSave }) {
             <Button size="sm" variant="secondary" onClick={addAction}><Plus size={12} /> Add action</Button>
           </div>
           <p className="text-xs text-gray-500 mb-3">
-            Run a pipeline or agent prompt whenever an incoming event matches. Variables:
+            Trigger a coworker whenever an incoming event matches. Variables:
             <code className="bg-gray-800 px-1 rounded mx-1">{'{input}'}</code>
             <code className="bg-gray-800 px-1 rounded mr-1">{'{context}'}</code>
             <code className="bg-gray-800 px-1 rounded mr-1">{'{event_type}'}</code>
@@ -184,12 +184,14 @@ function WebhookEditor({ open, webhook, onClose, onSave }) {
                       className="bg-gray-950 border border-gray-700 text-gray-200 text-xs rounded px-2 py-1.5 font-mono focus:ring-blue-500 focus:border-blue-500 outline-none"
                     />
                     <select
-                      value={action.target_type || 'pipeline'}
+                      value={action.target_type || 'agent'}
                       onChange={e => updateAction(i, 'target_type', e.target.value)}
-                      className="bg-gray-950 border border-gray-700 text-gray-200 text-xs rounded px-2 py-1.5 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                      className="bg-[var(--hive-bg)] border border-[var(--hive-border-strong)] text-gray-200 text-xs rounded px-2 py-1.5 focus:ring-blue-500 focus:border-blue-500 outline-none"
                     >
-                      <option value="pipeline">Pipeline</option>
-                      <option value="agent">Agent prompt</option>
+                      <option value="agent">Coworker</option>
+                      {(action.target_type === 'pipeline' || pipelines.length > 0) && (
+                        <option value="pipeline">Legacy pipeline</option>
+                      )}
                     </select>
                     <button onClick={() => removeAction(i)} className="p-1.5 text-gray-500 hover:text-red-400 rounded transition-colors" title="Remove"><Trash2 size={12} /></button>
                   </div>
@@ -355,12 +357,12 @@ export default function WebhooksPage() {
   }, [events]);
 
   return (
-    <div className="flex h-full">
+    <div className="flex flex-1 h-full min-h-[600px]">
       {/* Left Sidebar - Webhooks List */}
-      <div className="w-64 border-r border-gray-800 flex flex-col bg-[#1a1d27]">
-        <div className="p-4 border-b border-gray-800 flex items-center justify-between">
+      <div className="w-64 border-r border-[var(--hive-border)] flex flex-col bg-[var(--hive-sidebar)]">
+        <div className="p-4 border-b border-[var(--hive-border)] flex items-center justify-between">
           <h2 className="text-sm font-semibold text-gray-200 flex items-center gap-2"><Webhook size={16} /> Webhooks</h2>
-          <Button size="icon" variant="ghost" onClick={() => { setEditingWebhook(null); setEditorOpen(true); }}><Plus size={14} /></Button>
+          <Button size="icon" variant="ghost" title="New webhook" aria-label="New webhook" onClick={() => { setEditingWebhook(null); setEditorOpen(true); }}><Plus size={14} /></Button>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {webhooks.length === 0 ? (
@@ -377,7 +379,7 @@ export default function WebhooksPage() {
       </div>
 
       {/* Right Area - Event Inbox */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#0f1117]">
+      <div className="flex-1 flex flex-col min-w-0 bg-[var(--hive-bg)]">
         {activeWebhook ? (
           <>
             <div className="p-6 border-b border-gray-800 flex flex-col gap-4">

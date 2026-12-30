@@ -1,24 +1,33 @@
 ---
 layout: guide
-title: Work with chat and sessions
-description: Start focused conversations, use attachments and tools, search history, manage context, and know when to begin a new session.
+title: Chat, live thinking, and sessions
+description: Use the editorial chat canvas, stream live reasoning tokens, inspect Threads/Memory/Workspace side-by-side, and manage long sessions.
 permalink: /docs/guides/chat-sessions/
-section: Agent how-to
+section: Coworker guides
 previous_url: /docs/guides/agent-tools-memory/
 previous_label: Tools, skills, and memory
-next_url: /docs/guides/staff-workflow/
-next_label: Build a Staff member
+next_url: /docs/rooms/
+next_label: Rooms (group chats)
 ---
 
-Chat is the interactive execution surface for an agent. A session contains conversation history; agent memory is separate and persists across sessions.
+Chat is the 1-on-1 execution surface for any coworker, paired with a persistent left Workspace sidebar (`Rooms` + `Coworkers` + expandable threads) and a slide-out **Right Inspector** (`⌘I`) with **Threads**, live-editable **Memory**, and **Workspace** (skills, tools, and sandbox file preview).
+
+![Hive Editorial Chat and Right Inspector]({{ '/screenshots/v21-chat.png' | relative_url }})
+
+## Live thinking & reasoning toggle
+
+Instead of staring at loading dots while a reasoning model works, Hive renders a **Live Thinking** drawer:
+
+- **Thinking toggle (`Brain` pill):** Located inside the floating composer; defaults ON automatically for reasoning-capable models (`qwen3`, `deepseek-r1`, `gemma4`, `claude-sonnet-4` / `opus-4`, `gpt-5` / `o*`, `gemini-2.5+`) and can be flipped per turn.
+- **Live stream & timer:** Shows real-time thinking tokens (auto-scrolling with `Expand`/`Compact` and collapse controls), active tool execution status (`Running web_search…`), a live elapsed timer, and a context-compaction badge when triggered.
+- **Completed disclosure:** Once the answer arrives, reasoning collapses neatly into a `Reasoning · 4.2s` disclosure right above the response.
 
 ## Start a focused session
 
-1. Open **Agents** and select **Chat**.
-2. Start a new session for one outcome.
-3. Put the goal, relevant context, constraints, and expected format in the first message.
-4. Attach text or images only when the selected model supports the needed input.
-5. Watch streamed tool calls and results.
+1. Type directly into Home's **"What are we working on?"** command bar (with any coworker or `#room` selected), or click a coworker in the left sidebar.
+2. Put the goal, relevant context, constraints, and expected format in the first message.
+3. Drag and drop text/code files or images directly onto the chat (or use the paperclip button).
+4. Watch live thinking, streamed tool calls, and flat editorial markdown responses.
 
 ## Give actionable input
 
@@ -46,7 +55,7 @@ Starting a new session does not clear agent memory.
 
 ## Search history
 
-On **Agents**, switch search to **History** and search conversation content. Selecting a result opens the matching agent and session. Normal agent search matches agent name, role, personality, description, skills, or model.
+On **Home**, switch the Coworkers search box to **History** and search conversation content across every coworker. Selecting a result jumps straight into that coworker and thread. Normal search filters by name, role, personality, skills, or model.
 
 ## Lossless SQLite transcripts & automatic compaction
 

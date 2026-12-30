@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { AgentCard } from './AgentCard';
 import { AgentEditor } from './AgentEditor';
+import { CoworkerProfileView } from './CoworkerProfileView';
 import { ChatWindow } from '../chat/ChatWindow';
 import { api } from '../../lib/api';
 import { useAgentStore } from '../../stores/agentStore';
@@ -101,5 +102,46 @@ describe('Workday-for-Agents UI surfaces', () => {
     expect(screen.getByText('Cites primary sources and flags thin evidence.')).toBeTruthy();
     expect(screen.getByText('Web Research & Verification')).toBeTruthy();
     expect(screen.getByText('2 tool groups enabled')).toBeTruthy();
+  });
+
+  it('renders Workday performance scorecard, rooms, and editable profile on CoworkerProfileView', async () => {
+    vi.spyOn(api, 'getAgentStats').mockResolvedValue({
+      total_sessions: 7,
+      total_replies: 24,
+      dm_replies: 18,
+      room_replies: 6,
+      total_tool_calls: 15,
+      total_output_tokens: 4200,
+      avg_tps: 42.5,
+      schedules_count: 1,
+      rooms: [{ id: 'r1', name: 'engineering', topic: 'PR reviews' }],
+      recent_sessions: [{ id: 's1', title: 'Auth refactor', modified_at: Date.now(), user_message_count: 4 }],
+    });
+    vi.spyOn(api, 'getAgentMemory').mockResolvedValue({ content: 'Prefers concise diffs.' });
+    vi.spyOn(api, 'getAllModels').mockResolvedValue({ ollama: [{ id: 'qwen3:8b', name: 'qwen3:8b' }] });
+
+    const agent = {
+      id: 'a-4',
+      name: 'Sam Patel',
+      persona_role: 'Software Engineer',
+      personality: 'Pragmatic builder who verifies with tests.',
+      avatar_color: '#10b981',
+      model: 'qwen3:8b',
+      tools: ['sandbox', 'memory'],
+      skills: ['Debugging Methodology'],
+    };
+
+    render(
+      <MemoryRouter>
+        <CoworkerProfileView agent={agent} onOpenEditor={vi.fn()} onSelectSession={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('42.5 tok/s')).toBeTruthy();
+    expect(screen.getByLabelText('Assigned Model').value).toBe('qwen3:8b');
+    expect(screen.getByText('24')).toBeTruthy();
+    expect(screen.getByText('15')).toBeTruthy();
+    expect(screen.getByText('engineering')).toBeTruthy();
+    expect(screen.getByText('Auth refactor')).toBeTruthy();
   });
 });

@@ -12,22 +12,66 @@
   --hive-honey-soft: #fbbf24;
   --hive-comb: #fde68a;
   --hive-brown: #78350f;
+
+  /* Calm Linear/OpenBot-inspired neutral dark surface hierarchy */
+  --hive-rail: #09090b;
+  --hive-sidebar: #0e0e11;
+  --hive-bg: #111114;
+  --hive-surface: #17171b;
+  --hive-surface-hover: #1e1e24;
+  --hive-elevated: #1c1c22;
+  --hive-border: rgba(255, 255, 255, 0.08);
+  --hive-border-strong: rgba(255, 255, 255, 0.14);
+  --hive-text: #f4f4f5;
+  --hive-text-muted: #a1a1aa;
+  --hive-text-subtle: #71717a;
+  --hive-dot-color: rgba(255, 255, 255, 0.06);
 }
 
 @layer base {
   :root { color-scheme: dark; }
   body {
-    background-color: #0f1117;
-    color: #f3f4f6;
-    font-family: 'Inter', system-ui, sans-serif;
+    background-color: var(--hive-bg);
+    color: var(--hive-text);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     margin: 0;
   }
   #root { min-height: 100vh; width: 100%; }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #374151; border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
 }
+
+/* ── OpenBot-inspired workspace primitives ─────────────────────────────────── */
+.hive-dot-field {
+  background-image: radial-gradient(var(--hive-dot-color) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.hive-composer {
+  background-color: var(--hive-surface);
+  border: 1px solid var(--hive-border-strong);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.45), 0 1px 0 0 rgba(255, 255, 255, 0.04) inset;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.hive-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--hive-border-strong));
+  box-shadow: 0 16px 40px -14px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Refine dark neutral surfaces across existing pages so the entire app shares
+   the calm near-black charcoal hierarchy instead of bluish slate defaults. */
+html:not(.light) .bg-\[\#0f1117\] { background-color: var(--hive-bg); }
+html:not(.light) .bg-\[\#1a1d27\] { background-color: var(--hive-sidebar); }
+html:not(.light) .bg-gray-950 { background-color: #0b0b0e; }
+html:not(.light) .bg-gray-900 { background-color: var(--hive-surface); }
+html:not(.light) .bg-gray-900\/50 { background-color: rgba(23, 23, 27, 0.72); }
+html:not(.light) .bg-gray-900\/40 { background-color: rgba(23, 23, 27, 0.56); }
+html:not(.light) .bg-gray-800 { background-color: #1d1d23; }
+html:not(.light) .border-gray-800 { border-color: var(--hive-border); }
+html:not(.light) .border-gray-700 { border-color: var(--hive-border-strong); }
 
 /* ── Accent-aware utility classes ─────────────────────────────────────────── */
 .btn-accent {
@@ -89,11 +133,28 @@
      text-gray-300 → #334155   text-gray-700 → #9ca3af
      text-gray-400 → #374151
    --------------------------------------------------------------------------- */
-html.light { color-scheme: light; }
+html.light {
+  color-scheme: light;
+  --hive-rail: #f3f4f6;
+  --hive-sidebar: #f9fafb;
+  --hive-bg: #ffffff;
+  --hive-surface: #ffffff;
+  --hive-surface-hover: #f3f4f6;
+  --hive-elevated: #f8fafc;
+  --hive-border: rgba(15, 23, 42, 0.09);
+  --hive-border-strong: rgba(15, 23, 42, 0.16);
+  --hive-text: #0f172a;
+  --hive-text-muted: #475569;
+  --hive-text-subtle: #64748b;
+  --hive-dot-color: rgba(15, 23, 42, 0.07);
+}
 
 html.light body {
-  background-color: #e8edf5;
-  color: #0f172a;
+  background-color: var(--hive-bg);
+  color: var(--hive-text);
+}
+html.light .hive-composer {
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.12);
 }
 html.light ::-webkit-scrollbar-thumb { background: #cbd5e1; }
 
@@ -173,11 +234,16 @@ html.light .hover\:border-gray-700:hover { border-color: #6b7280; }
 html.light .ring-offset-gray-900 { --tw-ring-offset-color: #f0f4f8; }
 
 /* ── Inputs, textareas, selects ─────────────────────────────────────────────── */
-html.light input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-html.light textarea,
+html.light input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not(.hive-bare-input),
+html.light textarea:not(.hive-bare-input),
 html.light select {
   background-color: #ffffff !important;
   border-color: #9ca3af !important;
+  color: #0f172a !important;
+}
+html.light .hive-bare-input {
+  background-color: transparent !important;
+  border-color: transparent !important;
   color: #0f172a !important;
 }
 html.light input::placeholder,

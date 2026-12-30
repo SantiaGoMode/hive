@@ -3,14 +3,15 @@ import { Link } from 'react-router-dom';
 import {
   Trash2, RefreshCw, CheckCircle, XCircle, Loader, ChevronRight,
   Sun, Moon, Type, Cpu, Square, Wifi, WifiOff, MemoryStick, Play, Link2, Wrench, Bot,
-  Download,
+  Download, Sliders,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
+import { ModelBrowser } from '../components/models/ModelBrowser';
 import { toast } from '../stores/toastStore';
 import { useThemeStore, ACCENT_PRESETS } from '../stores/themeStore';
-import { download } from '../lib/utils';
+import { cn, download } from '../lib/utils';
 
 // ── Model Providers Section ───────────────────────────────────────────────────
 
@@ -409,16 +410,21 @@ function SystemMonitor({ embedded = false }) {
 
 // ── Main Settings Page ─────────────────────────────────────────────────────────
 
-export function SettingsPage() {
+export function SettingsPage({ defaultTab = 'general' }) {
+  const [activeTab, setActiveTab] = useState(defaultTab);
+  const [showCatalog, setShowCatalog] = useState(true);
   const [config, setConfig] = useState({ ollama_url: '' });
   const [metrics, setMetrics] = useState(null);
   const [saving, setSaving] = useState(false);
   const [clearingBlackboard, setClearingBlackboard] = useState(false);
-  const [clearingPipelineRuns, setClearingPipelineRuns] = useState(false);
   const [clearingScheduleHistory, setClearingScheduleHistory] = useState(false);
   const [creatingDiagnostics, setCreatingDiagnostics] = useState(false);
   const [ngrokStatus, setNgrokStatus] = useState({ running: false, url: null });
   const [tunnelActionLoading, setTunnelActionLoading] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(defaultTab);
+  }, [defaultTab]);
 
   const refreshMetrics = useCallback(async () => {
     try {
@@ -475,16 +481,6 @@ export function SettingsPage() {
     finally { setClearingBlackboard(false); }
   };
 
-  const handleClearPipelineRuns = async () => {
-    if (!confirm('Delete all pipeline run history? This cannot be undone.')) return;
-    setClearingPipelineRuns(true);
-    try {
-      await api.clearAllPipelineRuns();
-      toast.success('Pipeline run history cleared');
-    } catch (e) { toast.error(e.message); }
-    finally { setClearingPipelineRuns(false); }
-  };
-
   const handleClearScheduleHistory = async () => {
     if (!confirm('Reset run history for all schedules? This clears output and error logs but keeps the schedules.')) return;
     setClearingScheduleHistory(true);
@@ -506,178 +502,236 @@ export function SettingsPage() {
     finally { setCreatingDiagnostics(false); }
   };
 
+  const tabs = [
+    { id: 'general', label: 'General', icon: Sliders },
+    { id: 'models', label: 'Models & Providers', icon: Cpu },
+    { id: 'integrations', label: 'Integrations', icon: Link2 },
+  ];
+
   return (
-    <div className="flex flex-col gap-6 max-w-xl">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-100">Settings</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Configure Ollama, model providers, and shared data</p>
+    <div className="flex flex-col gap-6 max-w-4xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-100">Settings</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Appearance, local Ollama models, cloud providers, and integrations</p>
+        </div>
+
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--hive-surface)] border border-[var(--hive-border)] self-start">
+          {tabs.map(({ id, label, icon }) => {
+            const TabIcon = icon;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors',
+                  activeTab === id
+                    ? 'bg-[var(--hive-surface-hover)] text-gray-100'
+                    : 'text-gray-400 hover:text-gray-200',
+                )}
+              >
+                <TabIcon size={13} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <AppearanceSection />
+      {activeTab === 'general' && (
+        <div className="flex flex-col gap-6 max-w-2xl">
+          <AppearanceSection />
 
-      {/* Connections */}
-      <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 flex flex-col gap-4">
-        <h2 className="text-sm font-semibold text-gray-300">Connections</h2>
-        <Input
-          label="Ollama URL"
-          value={config.ollama_url || ''}
-          onChange={e => setConfig(c => ({ ...c, ollama_url: e.target.value }))}
-          placeholder="http://localhost:11434"
-        />
-        <p className="text-xs text-gray-600 -mt-2 mb-2">All agent data is stored in <code className="bg-gray-800 px-1 rounded">~/.hive/</code></p>
+          <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl p-6 flex flex-col gap-4">
+            <h2 className="text-sm font-semibold text-gray-200">System &amp; Maintenance</h2>
+            <AdvancedDisclosure id="settings-system-monitor" title="System resources" summary="Loaded models, RAM, and Ollama status" defaultOpen>
+              <SystemMonitor embedded />
+            </AdvancedDisclosure>
 
-        <ModelProvidersSection
-          config={config}
-          setConfig={setConfig}
-        />
+            <AdvancedDisclosure id="settings-maintenance" title="Maintenance actions" summary="Diagnostics, shared notes, and run history">
+              <div className="flex flex-col gap-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm text-gray-200">Support Diagnostics</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Downloads system health, schema, queue, and redacted error metadata without secrets</p>
+                  </div>
+                  <Button variant="secondary" size="sm" onClick={handleDownloadDiagnostics} disabled={creatingDiagnostics}>
+                    <Download size={13} />
+                    {creatingDiagnostics ? 'Preparing…' : 'Download'}
+                  </Button>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--hive-border)] pt-4">
+                  <div>
+                    <p className="text-sm text-gray-200">Shared Blackboard</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Notes written to <code className="bg-gray-800 px-1 rounded">~/.hive/shared/SHARED.md</code></p>
+                  </div>
+                  <Button variant="danger" size="sm" onClick={handleClearBlackboard} disabled={clearingBlackboard}>
+                    <Trash2 size={13} />
+                    {clearingBlackboard ? 'Clearing…' : 'Clear'}
+                  </Button>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--hive-border)] pt-4">
+                  <div>
+                    <p className="text-sm text-gray-200">Schedule History</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Resets last run time, output, and error log for all schedules</p>
+                  </div>
+                  <Button variant="danger" size="sm" onClick={handleClearScheduleHistory} disabled={clearingScheduleHistory}>
+                    <Trash2 size={13} />
+                    {clearingScheduleHistory ? 'Clearing…' : 'Clear all'}
+                  </Button>
+                </div>
+              </div>
+            </AdvancedDisclosure>
+          </div>
+        </div>
+      )}
 
-        <div className="pt-4 border-t border-gray-800 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-medium text-gray-200 flex items-center gap-2"><Link2 size={16} className="text-blue-400" /> Built-in Ngrok Tunnel</h3>
-              <p className="text-xs text-gray-500 mt-1">Expose your local Hive instance to receive external webhooks safely.</p>
-            </div>
-            <div className="flex items-center gap-3">
-              {ngrokStatus.running ? (
-                <span className="text-xs text-green-400 flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" /> Active ({ngrokStatus.url})</span>
-              ) : (
-                <span className="text-xs text-gray-500">Stopped</span>
-              )}
-              <Button size="sm" variant={ngrokStatus.running ? "danger" : "primary"} onClick={handleToggleNgrok} disabled={tunnelActionLoading}>
-                {tunnelActionLoading ? 'Wait...' : ngrokStatus.running ? <><Square size={12}/> Stop</> : <><Play size={12}/> Start Tunnel</>}
+      {activeTab === 'models' && (
+        <div className="flex flex-col gap-6">
+          <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl p-6 flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-gray-200">Cloud Providers &amp; Ollama Endpoint</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Connect local Ollama alongside Anthropic, OpenAI, and Google Gemini keys.</p>
+              </div>
+              <Button size="sm" onClick={handleSave} disabled={saving}>
+                {saving ? 'Saving…' : 'Save'}
               </Button>
             </div>
+            <Input
+              label="Ollama URL"
+              value={config.ollama_url || ''}
+              onChange={e => setConfig(c => ({ ...c, ollama_url: e.target.value }))}
+              placeholder="http://localhost:11434"
+            />
+            <p className="text-xs text-gray-500 -mt-2 mb-1">All coworker data is stored locally in <code className="bg-gray-800 px-1 rounded">~/.hive/</code></p>
+
+            <ModelProvidersSection
+              config={config}
+              setConfig={setConfig}
+            />
           </div>
 
-          <AdvancedDisclosure
-            id="settings-webhook-advanced"
-            title="Advanced webhook exposure"
-            summary={config.webhook_public_url ? 'Manual public URL set' : 'Ngrok token, static domain, auto-start, and manual public URL'}
-            defaultOpen={!!config.webhook_public_url || !!config.ngrok_domain}
-          >
+          <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowCatalog(v => !v)}
+              className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-[var(--hive-surface-hover)]/50 transition-colors"
+            >
+              <div>
+                <h2 className="text-sm font-semibold text-gray-200">Local Ollama Models</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Browse installed models or pull new local models from Ollama</p>
+              </div>
+              <ChevronRight size={15} className={cn('text-gray-400 transition-transform', showCatalog && 'rotate-90')} />
+            </button>
+            {showCatalog && (
+              <div className="px-6 pb-6 pt-2 border-t border-[var(--hive-border)]">
+                <ModelBrowser />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'integrations' && (
+        <div className="flex flex-col gap-6 max-w-2xl">
+          <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl p-6 flex flex-col gap-5">
             <div className="flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-4">
-                <Input
-                  label="Ngrok Auth Token"
-                  type="password"
-                  value={config.ngrok_authtoken || ''}
-                  onChange={e => setConfig(c => ({ ...c, ngrok_authtoken: e.target.value }))}
-                  placeholder={config.ngrok_authtoken_from_env ? 'Provided by NGROK_AUTHTOKEN' : 'Your ngrok authtoken'}
-                />
-                <Input
-                  label="Static Domain (Optional)"
-                  value={config.ngrok_domain || ''}
-                  onChange={e => setConfig(c => ({ ...c, ngrok_domain: e.target.value }))}
-                  placeholder="e.g. my-hive.ngrok-free.app"
-                />
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-medium text-gray-200 flex items-center gap-2"><Bot size={16} className="text-blue-400" /> Discord Bridge</h3>
+                  <p className="text-xs text-gray-500 mt-1">Chat with your coworkers and receive alerts in your private Discord server.</p>
+                </div>
+                <DiscordBridgeStatus status={metrics?.discord} />
               </div>
-              <label className="flex items-center gap-2 cursor-pointer mt-1">
-                <input type="checkbox" checked={config.ngrok_enabled === 'true'} onChange={e => setConfig({ ...config, ngrok_enabled: e.target.checked ? 'true' : 'false' })} className="rounded bg-gray-900 border-gray-700 text-blue-500 focus:ring-blue-500" />
-                <span className="text-sm text-gray-300">Auto-start tunnel when Hive starts</span>
-              </label>
-              <div className="pt-4 border-t border-gray-800 flex flex-col gap-4">
-                <Input
-                  label="Manual Webhook Public Base URL"
-                  value={config.webhook_public_url || ''}
-                  onChange={e => setConfig(c => ({ ...c, webhook_public_url: e.target.value }))}
-                  placeholder="https://my-tunnel.ngrok-free.app"
-                />
-                <p className="text-xs text-gray-600 -mt-2">Only needed if you are running your own tunnel manually instead of using the built-in ngrok integration.</p>
-              </div>
+              <Input
+                label="Bot Token"
+                type="password"
+                value={config.discord_bot_token || ''}
+                onChange={e => setConfig(c => ({ ...c, discord_bot_token: e.target.value }))}
+                placeholder={config.discord_bot_token_from_env ? 'Provided by DISCORD_BOT_TOKEN' : 'Discord bot token (Message Content intent required)'}
+              />
+              <p className="text-xs text-gray-500 -mt-2">
+                After saving, invite the bot to your server and run <code className="bg-gray-800 px-1 rounded">/hive setup</code>.
+              </p>
             </div>
-          </AdvancedDisclosure>
-        </div>
 
-        <div className="pt-4 border-t border-gray-800 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-medium text-gray-200 flex items-center gap-2"><Bot size={16} className="text-blue-400" /> Discord Bridge</h3>
-              <p className="text-xs text-gray-500 mt-1">Chat with the Steward, direct colonies from forum threads, and get health alerts in your private Discord server.</p>
+            <div className="pt-4 border-t border-[var(--hive-border)] flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-medium text-gray-200 flex items-center gap-2"><Link2 size={16} className="text-blue-400" /> Built-in Ngrok Tunnel</h3>
+                  <p className="text-xs text-gray-500 mt-1">Expose your local Hive instance to receive external webhooks safely.</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  {ngrokStatus.running ? (
+                    <span className="text-xs text-green-400 flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" /> Active ({ngrokStatus.url})</span>
+                  ) : (
+                    <span className="text-xs text-gray-500">Stopped</span>
+                  )}
+                  <Button size="sm" variant={ngrokStatus.running ? 'danger' : 'primary'} onClick={handleToggleNgrok} disabled={tunnelActionLoading}>
+                    {tunnelActionLoading ? 'Wait...' : ngrokStatus.running ? <><Square size={12} /> Stop</> : <><Play size={12} /> Start Tunnel</>}
+                  </Button>
+                </div>
+              </div>
+
+              <AdvancedDisclosure
+                id="settings-webhook-advanced"
+                title="Advanced webhook exposure"
+                summary={config.webhook_public_url ? 'Manual public URL set' : 'Ngrok token, static domain, auto-start, and manual public URL'}
+                defaultOpen={!!config.webhook_public_url || !!config.ngrok_domain}
+              >
+                <div className="flex flex-col gap-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <Input
+                      label="Ngrok Auth Token"
+                      type="password"
+                      value={config.ngrok_authtoken || ''}
+                      onChange={e => setConfig(c => ({ ...c, ngrok_authtoken: e.target.value }))}
+                      placeholder={config.ngrok_authtoken_from_env ? 'Provided by NGROK_AUTHTOKEN' : 'Your ngrok authtoken'}
+                    />
+                    <Input
+                      label="Static Domain (Optional)"
+                      value={config.ngrok_domain || ''}
+                      onChange={e => setConfig(c => ({ ...c, ngrok_domain: e.target.value }))}
+                      placeholder="e.g. my-hive.ngrok-free.app"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer mt-1">
+                    <input type="checkbox" checked={config.ngrok_enabled === 'true'} onChange={e => setConfig({ ...config, ngrok_enabled: e.target.checked ? 'true' : 'false' })} className="rounded bg-gray-900 border-gray-700 text-blue-500 focus:ring-blue-500" />
+                    <span className="text-sm text-gray-300">Auto-start tunnel when Hive starts</span>
+                  </label>
+                  <div className="pt-4 border-t border-[var(--hive-border)] flex flex-col gap-4">
+                    <Input
+                      label="Manual Webhook Public Base URL"
+                      value={config.webhook_public_url || ''}
+                      onChange={e => setConfig(c => ({ ...c, webhook_public_url: e.target.value }))}
+                      placeholder="https://my-tunnel.ngrok-free.app"
+                    />
+                    <p className="text-xs text-gray-500 -mt-2">Only needed if you run your own tunnel manually.</p>
+                  </div>
+                </div>
+              </AdvancedDisclosure>
             </div>
-            <DiscordBridgeStatus status={metrics?.discord} />
+
+            <Button onClick={handleSave} disabled={saving} className="mt-1 w-fit">
+              {saving ? 'Saving…' : 'Save Integration Settings'}
+            </Button>
           </div>
-          <Input
-            label="Bot Token"
-            type="password"
-            value={config.discord_bot_token || ''}
-            onChange={e => setConfig(c => ({ ...c, discord_bot_token: e.target.value }))}
-            placeholder={config.discord_bot_token_from_env ? 'Provided by DISCORD_BOT_TOKEN' : 'Discord bot token (Message Content intent required)'}
-          />
-          <p className="text-xs text-gray-600 -mt-2">
-            After saving, invite the bot to your server and run <code className="bg-gray-800 px-1 rounded">/hive setup</code> there. The bot ignores normal messages until setup claims an owner and binds a general channel.
-          </p>
-        </div>
 
-        <Button onClick={handleSave} disabled={saving} className="mt-2 w-fit">
-          {saving ? 'Saving…' : 'Save Settings'}
-        </Button>
-      </div>
-
-      {/* MCP Servers moved to Skills & Tools */}
-      <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-gray-300 flex items-center gap-2"><Wrench size={15} className="text-blue-400" /> MCP Servers</h2>
-            <p className="text-xs text-gray-500 mt-0.5">MCP server configuration now lives on the Skills &amp; Tools page, alongside the skills catalog and tool list.</p>
-          </div>
-          <Link to="/skills" className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors flex-shrink-0">
-            Open Skills &amp; Tools <ChevronRight size={12} />
-          </Link>
-        </div>
-      </div>
-
-      <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 flex flex-col gap-4">
-        <h2 className="text-sm font-semibold text-gray-300">Advanced</h2>
-        <AdvancedDisclosure id="settings-system-monitor" title="System resources" summary="Loaded models, RAM, and Ollama status">
-          <SystemMonitor embedded />
-        </AdvancedDisclosure>
-
-        <AdvancedDisclosure id="settings-maintenance" title="Maintenance actions" summary="Clear shared notes and run history">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
+          <div className="bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-2xl p-6">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm text-gray-200">Support Diagnostics</p>
-                <p className="text-xs text-gray-500 mt-0.5">Downloads system health, schema, queue, and redacted error metadata without prompts, paths, URLs, or credential values</p>
+                <h2 className="text-sm font-semibold text-gray-200 flex items-center gap-2"><Wrench size={15} className="text-blue-400" /> MCP Servers &amp; Skills</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Configure external MCP servers (GitHub, Postgres, Slack) and reusable playbooks.</p>
               </div>
-              <Button variant="secondary" size="sm" onClick={handleDownloadDiagnostics} disabled={creatingDiagnostics}>
-                <Download size={13} />
-                {creatingDiagnostics ? 'Preparing…' : 'Download'}
-              </Button>
-            </div>
-            <div className="flex items-center justify-between border-t border-gray-800 pt-4">
-              <div>
-                <p className="text-sm text-gray-200">Shared Blackboard</p>
-                <p className="text-xs text-gray-500 mt-0.5">Notes written to <code className="bg-gray-800 px-1 rounded">~/.hive/shared/SHARED.md</code> by any agent</p>
-              </div>
-              <Button variant="danger" size="sm" onClick={handleClearBlackboard} disabled={clearingBlackboard}>
-                <Trash2 size={13} />
-                {clearingBlackboard ? 'Clearing…' : 'Clear'}
-              </Button>
-            </div>
-            <div className="flex items-center justify-between border-t border-gray-800 pt-4">
-              <div>
-                <p className="text-sm text-gray-200">Pipeline Runs</p>
-                <p className="text-xs text-gray-500 mt-0.5">Clears stored inputs, outputs, and step traces for all pipelines</p>
-              </div>
-              <Button variant="danger" size="sm" onClick={handleClearPipelineRuns} disabled={clearingPipelineRuns}>
-                <Trash2 size={13} />
-                {clearingPipelineRuns ? 'Clearing…' : 'Clear all'}
-              </Button>
-            </div>
-            <div className="flex items-center justify-between border-t border-gray-800 pt-4">
-              <div>
-                <p className="text-sm text-gray-200">Schedule History</p>
-                <p className="text-xs text-gray-500 mt-0.5">Resets last run time, output, and error log for all schedules</p>
-              </div>
-              <Button variant="danger" size="sm" onClick={handleClearScheduleHistory} disabled={clearingScheduleHistory}>
-                <Trash2 size={13} />
-                {clearingScheduleHistory ? 'Clearing…' : 'Clear all'}
-              </Button>
+              <Link to="/skills" className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors flex-shrink-0">
+                Open Skills &amp; MCP <ChevronRight size={12} />
+              </Link>
             </div>
           </div>
-        </AdvancedDisclosure>
-      </div>
-
+        </div>
+      )}
     </div>
   );
 }

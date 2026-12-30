@@ -108,6 +108,16 @@ const createWebhookSchema = z.object({
 
 const updateWebhookSchema = createWebhookSchema.partial();
 
+// ── Rooms (Group Chats) ───────────────────────────────────────────────────────
+
+const createRoomSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  topic: z.string().max(1000).optional(),
+  member_ids: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+});
+
+const updateRoomSchema = createRoomSchema.partial();
+
 module.exports = {
   validateBody,
   createAgentSchema,
@@ -117,4 +127,6 @@ module.exports = {
   updatePipelineSchema,
   createWebhookSchema,
   updateWebhookSchema,
+  createRoomSchema,
+  updateRoomSchema,
 };

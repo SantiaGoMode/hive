@@ -165,4 +165,49 @@ describe('ChatWindow streaming state machine', () => {
     expect(box.disabled).toBe(true);
     expect(MockWebSocket.instances).toHaveLength(0);
   });
+
+  it('shows live thinking status, streams reasoning live, and sends reasoning toggle in chat frame', async () => {
+    const qwenAgent = { ...AGENT, model: 'qwen3:8b' };
+    render(<ChatWindow agent={qwenAgent} />);
+    const toggle = screen.getByRole('button', { name: /Thinking/i });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+
+    const ws = await sendMessage('think carefully');
+    const frame = JSON.parse(ws.sent[0]);
+    expect(frame.reasoning).toBe(true);
+    expect(screen.getByText(/Thinking with qwen3:8b/)).toBeTruthy();
+
+    await act(async () => {
+      ws.serverSend({ type: 'chunk', kind: 'thinking', content: 'Step 1: check constraints.' });
+    });
+    expect(screen.getByText('Thinking…')).toBeTruthy();
+    expect(screen.getByText(/Step 1: check constraints\./)).toBeTruthy();
+
+    await act(async () => {
+      ws.serverSend({ type: 'done_partial' });
+      ws.serverSend({ type: 'tool_call', id: 't1', name: 'web_search', args: { query: 'hive' } });
+    });
+    expect(screen.getByText('Running web_search…')).toBeTruthy();
+
+    await act(async () => {
+      ws.serverSend({ type: 'tool_result', id: 't1', name: 'web_search', result: { result: 'ok' } });
+      ws.serverSend({ type: 'chunk', content: 'Done!' });
+      ws.serverSend({ type: 'done' });
+    });
+    expect(screen.getByText('Done!')).toBeTruthy();
+  });
+
+  it('auto-sends initialPrompt once when navigated from the Home command bar', async () => {
+    const onConsumed = vi.fn();
+    render(<ChatWindow agent={AGENT} initialPrompt="Summarize today's priorities" onInitialPromptConsumed={onConsumed} />);
+
+    const ws = lastSocket();
+    expect(ws).toBeTruthy();
+    await act(async () => { ws.open(); });
+
+    expect(ws.sent).toHaveLength(1);
+    const frame = JSON.parse(ws.sent[0]);
+    expect(frame.messages.at(-1)).toEqual({ role: 'user', content: "Summarize today's priorities" });
+    expect(onConsumed).toHaveBeenCalledTimes(1);
+  });
 });
