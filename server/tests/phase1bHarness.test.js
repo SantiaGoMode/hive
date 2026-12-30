@@ -237,3 +237,85 @@ describe('Phase 1b — SDK MCP client helpers & Steward tool pruning', () => {
     assert.equal(groups.includes('hive_admin'), true);
   });
 });
+
+describe('AgentLoop — runaway thinking loop circuit breaker & automatic recovery', () => {
+  const { detectThinkingLoop } = require('../lib/agentLoop');
+
+  it('detects repeated verbatim thinking blocks and ignores normal reasoning', () => {
+    const normal = 'First let me analyze the user question about sci-fi world-building. Next I should compare exploration versus societal aftermath and draft a concise reply.';
+    assert.equal(detectThinkingLoop(normal, { maxChars: 12_000 }), null);
+
+    const repeatedDraft = '*Wait*, I will add a small note about how a sequel is a sign of a successful story. *Final Polish*: # World-Building and Expansion. It sounds like you found the balance of the film just right and want to see Rocky homeworld. ';
+    const looping = 'Initial thoughts. '.repeat(30) + repeatedDraft.repeat(4);
+    const hit = detectThinkingLoop(looping, { maxChars: 12_000 });
+    assert.deepEqual(hit, { looped: true, reason: 'repeated_block' });
+  });
+
+  it('interrupts a streaming thinking loop and recovers cleanly with reasoning disabled', async () => {
+    const seenOptions = [];
+    let calls = 0;
+    const repeatedDraft = '*Wait*, let me re-polish the exact same paragraph about the sequel and Rocky homeworld biological context and visual spectacle. ';
+    const out = await runAgentLoop({
+      model: 'gemma4:26b-mlx',
+      messages: [
+        { role: 'system', content: 'You are Henrik.' },
+        { role: 'user', content: 'I would have loved to see the alien planet more.' },
+      ],
+      tools: [],
+      options: { temperature: 0.4, num_predict: 4096, reasoning: true },
+      streamChat: (_model, { options }) => {
+        calls++;
+        seenOptions.push(options);
+        return (async function* () {
+          if (calls === 1) {
+            yield { type: 'thinking', delta: 'Initial outline. '.repeat(40) };
+            for (let i = 0; i < 10; i++) {
+              yield { type: 'thinking', delta: repeatedDraft };
+            }
+            yield { type: 'done', reason: 'length' };
+          } else {
+            yield { type: 'content', delta: 'Seeing Erid up close would be a fantastic sequel hook.' };
+            yield { type: 'done', reason: 'stop', stats: { output_tokens: 14, tps: 50 } };
+          }
+        })();
+      },
+      executeTool: async () => ({}),
+    });
+
+    assert.equal(calls, 2);
+    assert.equal(seenOptions[0].reasoning, true);
+    assert.equal(seenOptions[1].reasoning, false);
+    assert.equal(out.text, 'Seeing Erid up close would be a fantastic sequel hook.');
+    assert.match(out.thinking, /Reasoning loop interrupted/);
+  });
+
+  it('recovers automatically when reasoning hits max_tokens (finishReason=length) with empty content', async () => {
+    let calls = 0;
+    const out = await runAgentLoop({
+      model: 'gemma4:26b-mlx',
+      messages: [
+        { role: 'system', content: 'You are Henrik.' },
+        { role: 'user', content: 'Summarize in one sentence.' },
+      ],
+      tools: [],
+      options: { temperature: 0.4, num_predict: 512, reasoning: true },
+      streamChat: () => {
+        calls++;
+        return (async function* () {
+          if (calls === 1) {
+            yield { type: 'thinking', delta: 'Thinking deeply about every angle...' };
+            yield { type: 'done', reason: 'length', stats: { output_tokens: 512, tps: 45 } };
+          } else {
+            yield { type: 'content', delta: 'Direct one-sentence summary.' };
+            yield { type: 'done', reason: 'stop', stats: { output_tokens: 8, tps: 60 } };
+          }
+        })();
+      },
+      executeTool: async () => ({}),
+    });
+
+    assert.equal(calls, 2);
+    assert.equal(out.text, 'Direct one-sentence summary.');
+    assert.equal(out.finishReason, 'stop');
+  });
+});

@@ -37,6 +37,41 @@ function addUsage(acc, stats) {
   };
 }
 
+const DEFAULT_LOCAL_THINKING_CHAR_CAP = 12_000;
+
+// Detect degenerate reasoning loops (e.g. Gemma 4 / Qwen 3 repeating the same
+// draft block with "Wait, ..." over and over) or runaway local thinking with
+// zero content output. Runs on streaming thinking buffers before max_tokens or
+// the round timeout is wasted.
+function detectThinkingLoop(thinkingText, { maxChars = 0 } = {}) {
+  const raw = String(thinkingText || '');
+  if (raw.length < 1400) return null;
+
+  // 1. Check for verbatim/whitespace-normalized repeated blocks (3rd occurrence).
+  const norm = raw.replace(/\s+/g, ' ').trim();
+  if (norm.length >= 900) {
+    for (const winLen of [180, 120]) {
+      if (norm.length < winLen * 3) continue;
+      const needle = norm.slice(-winLen);
+      let count = 0;
+      let pos = 0;
+      while ((pos = norm.indexOf(needle, pos)) !== -1) {
+        count++;
+        if (count >= 3) return { looped: true, reason: 'repeated_block' };
+        pos += Math.floor(winLen / 2);
+      }
+    }
+  }
+
+  // 2. Cap runaway thinking on local models so they don't burn 100% of num_predict
+  //    on internal monologue and return an empty final answer.
+  if (maxChars > 0 && raw.length >= maxChars) {
+    return { looped: true, reason: 'thinking_cap' };
+  }
+
+  return null;
+}
+
 function makeAbortError(message = 'The operation was aborted') {
   const err = new Error(message);
   err.name = 'AbortError';
@@ -118,11 +153,18 @@ async function runAgentLoop({
   let lastFinishReason = 'stop';
   let lastThinking = '';
   let roundsRun = 0;
+  let thinkingRecovered = false;
+  const thinkingCharCap = isLocalOllama ? DEFAULT_LOCAL_THINKING_CHAR_CAP : 0;
 
-  async function streamSingleRound(roundTools) {
-    const acc = { content: '', thinking: '', reasoningMetadata: null, tool_calls: null, finishReason: 'stop', stats: null };
+  async function streamSingleRound(roundTools, { roundMessages = messages, roundOptions = options, detectLoops = true } = {}) {
+    const acc = {
+      content: '', thinking: '', reasoningMetadata: null, tool_calls: null,
+      finishReason: 'stop', stats: null, thinkingLoop: null,
+    };
     const roundAc = new AbortController();
     let timedOut = false;
+    let loopTriggered = null;
+    let nextLoopCheckAt = 1400;
     const timeout = roundTimeoutMs > 0
       ? setTimeout(() => {
           timedOut = true;
@@ -138,9 +180,9 @@ async function runAgentLoop({
 
     try {
       for await (const ev of streamChat(model, {
-        messages,
+        messages: roundMessages,
         tools: roundTools,
-        options,
+        options: roundOptions,
         signal: roundAc.signal,
       })) {
         if (ev.type === 'content') {
@@ -152,6 +194,16 @@ async function runAgentLoop({
           if (ev.delta) {
             acc.thinking += ev.delta;
             onThinking?.(ev.delta, ev.providerMetadata || null);
+            if (detectLoops && !acc.content && acc.thinking.length >= nextLoopCheckAt) {
+              nextLoopCheckAt = acc.thinking.length + 240;
+              const hit = detectThinkingLoop(acc.thinking, { maxChars: thinkingCharCap });
+              if (hit) {
+                loopTriggered = hit;
+                acc.thinkingLoop = hit;
+                try { roundAc.abort(); } catch {}
+                break;
+              }
+            }
           }
           if (ev.providerMetadata) {
             acc.reasoningMetadata = { ...(acc.reasoningMetadata || {}), ...ev.providerMetadata };
@@ -164,6 +216,9 @@ async function runAgentLoop({
         }
       }
     } catch (err) {
+      if (loopTriggered && !signal?.aborted) {
+        return acc;
+      }
       if (timedOut) {
         throw new Error(`Model request timed out for "${model}" after ${Math.round(roundTimeoutMs / 1000)}s`);
       }
@@ -239,6 +294,51 @@ async function runAgentLoop({
         ? extractTextToolCalls(acc.content, tools)
         : [];
       if (syntacticToolCalls.length > 0) acc.tool_calls = syntacticToolCalls;
+    }
+
+    // Automatic recovery when reasoning looped ("Wait, ...") or exhausted
+    // max_tokens before emitting any visible reply: re-run once cleanly with
+    // reasoning disabled so the user still gets a crisp direct response.
+    const emptyDueToThinking = !acc.content && !acc.tool_calls?.length && (
+      acc.thinkingLoop || (acc.finishReason === 'length' && acc.thinking)
+    );
+    if (emptyDueToThinking && !thinkingRecovered && !signal?.aborted) {
+      thinkingRecovered = true;
+      const steer = 'Respond directly and concisely to the user\'s latest message now without internal deliberation or repeating drafts.';
+      const recoveryMessages = messages.map((m, idx) => (
+        idx === 0 && m.role === 'system'
+          ? { ...m, content: `${m.content}\n\n${steer}` }
+          : m
+      ));
+      if (!recoveryMessages.length || recoveryMessages[0].role !== 'system') {
+        recoveryMessages.unshift({ role: 'system', content: steer });
+      }
+      const recovered = await streamSingleRound([], {
+        roundMessages: recoveryMessages,
+        roundOptions: { ...options, reasoning: false },
+        detectLoops: false,
+      });
+      if (recovered.stats) {
+        lastRoundStats = recovered.stats;
+        totalStats = addUsage(totalStats, recovered.stats);
+        onStats?.(totalStats, recovered.stats);
+      }
+      const recoveredText = isLocalOllama
+        ? providers.sanitizeModelText(recovered.content)
+        : recovered.content;
+      if (recoveredText) {
+        acc.content = recoveredText;
+        acc.finishReason = recovered.finishReason || 'stop';
+        lastFinishReason = acc.finishReason;
+        // Trim runaway looping thought and note why thinking was cut short.
+        if (acc.thinking && (acc.thinkingLoop || acc.thinking.length > 2000)) {
+          const head = acc.thinking.length > 1800 ? acc.thinking.slice(0, 1800).trimEnd() : acc.thinking.trimEnd();
+          const note = acc.thinkingLoop
+            ? '[Reasoning loop interrupted — answered directly.]'
+            : '[Reasoning reached token limit — answered directly.]';
+          acc.thinking = `${head}\n\n${note}`;
+        }
+      }
     }
 
     if (acc.thinking) {
@@ -449,4 +549,4 @@ async function runAgentLoop({
   };
 }
 
-module.exports = { runAgentLoop, addUsage };
+module.exports = { runAgentLoop, addUsage, detectThinkingLoop };

@@ -207,8 +207,17 @@ function toAiSdkTools(toolDefs) {
 async function* streamChat(modelString, { messages, tools, options = {}, signal } = {}) {
   const { provider, modelId } = parseModel(modelString);
   const modelSettings = {};
-  if (provider === 'ollama' && options.reasoning != null && await ollamaModelCanThink(modelId)) {
-    modelSettings.think = !!options.reasoning;
+  if (provider === 'ollama') {
+    if (options.reasoning != null && await ollamaModelCanThink(modelId)) {
+      modelSettings.think = !!options.reasoning;
+    }
+    // ai-sdk-ollama reads Ollama-native options from modelSettings.options
+    // (not providerOptions.ollama). Wire num_ctx + gentle repeat_penalty so
+    // local reasoning models respect context length and resist verbatim loops.
+    const ollamaOpts = {};
+    if (options.num_ctx != null) ollamaOpts.num_ctx = options.num_ctx;
+    ollamaOpts.repeat_penalty = options.repeat_penalty ?? 1.1;
+    modelSettings.options = ollamaOpts;
   }
   const model = getModel(provider, modelId, { ...modelSettings, metadata: options.metadata, signal });
   const { system, rest } = splitSystem(messages || []);

@@ -269,11 +269,16 @@ function MessageBubble({ msg, agentName, agentColor }) {
           </details>
         )}
 
-        {msg.content && (
+        {msg.content ? (
           <div className="text-[14.5px] text-gray-100 leading-relaxed">
             <MarkdownContent>{msg.content}</MarkdownContent>
           </div>
-        )}
+        ) : (!msg.toolEvents?.length && (msg.thinking || msg.truncated)) ? (
+          <div className="text-xs text-amber-400/90 flex items-center gap-1.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2">
+            <AlertTriangle size={12} className="flex-shrink-0" />
+            <span>The model finished its token budget while reasoning without writing a reply. Try sending again, toggling Thinking off, or increasing Max Tokens.</span>
+          </div>
+        ) : null}
 
         {msg.truncated && (
           <div className="text-xs text-amber-500/80 flex items-center gap-1 mt-0.5">
@@ -516,7 +521,7 @@ export function ChatWindow({
   }, [messages]);
 
   const commitStreamingText = useCallback((text, tools, truncated = false, thinking = '', durationMs = null) => {
-    if (!text && !tools?.length) return;
+    if (!text && !tools?.length && !thinking && !truncated) return;
     setMessages(prev => [...prev, {
       role: 'assistant',
       content: text,

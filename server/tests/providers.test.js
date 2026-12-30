@@ -142,6 +142,24 @@ describe('toModelMessages', () => {
       { type: 'tool-call', toolCallId: 'c1', toolName: 'read_file', input: { path: 'package.json' }, providerOptions: { google: { thoughtSignature: 'ts_123' } } },
     ]);
   });
+
+  it('strips prior-turn thinking blocks after a new user turn while keeping current-turn reasoning', () => {
+    const out = toModelMessages([
+      { role: 'user', content: 'Turn 1' },
+      { role: 'assistant', content: 'Answer 1', thinking: 'Long old reasoning from turn 1' },
+      { role: 'user', content: 'Turn 2' },
+      {
+        role: 'assistant',
+        content: '',
+        thinking: 'Current turn reasoning before tool',
+        tool_calls: [{ id: 'c2', function: { name: 'read_file', arguments: { path: 'a.txt' } } }],
+      },
+    ]);
+    assert.deepEqual(out[1], { role: 'assistant', content: 'Answer 1' });
+    assert.equal(out[3].role, 'assistant');
+    assert.equal(out[3].content[0].type, 'reasoning');
+    assert.equal(out[3].content[0].text, 'Current turn reasoning before tool');
+  });
 });
 
 describe('mapUsage', () => {

@@ -81,12 +81,24 @@ function splitSystem(messages) {
 // because we generate ids in lockstep below.
 function toModelMessages(messages) {
   const out = [];
+  // Strip reasoning/thinking blocks from completed prior turns (assistant
+  // messages before the latest user message). Preserving prior-turn CoT bloats
+  // context and causes local reasoning models (Gemma 4, Qwen 3, DeepSeek-R1)
+  // to mirror and escalate into multi-draft "Wait, ..." loops. Active-turn
+  // tool-call rounds (after the latest user message) keep full reasoning and
+  // provider thought signatures intact.
+  let lastUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') { lastUserIdx = i; break; }
+  }
+
   // FIFO of tool calls awaiting results: [{ id, name }]. A tool message uses its
   // explicit tool_call_id when present; otherwise it correlates by name, and
   // failing that by order. Reset whenever a new assistant turn issues tool calls.
   let pending = [];
 
-  for (const m of messages) {
+  for (let idx = 0; idx < messages.length; idx++) {
+    const m = messages[idx];
     if (m.role === 'system') {
       out.push({ role: 'system', content: stringContent(m.content) });
       continue;
@@ -100,10 +112,12 @@ function toModelMessages(messages) {
     if (m.role === 'assistant') {
       const text = stringContent(m.content);
       const calls = Array.isArray(m.tool_calls) ? m.tool_calls : [];
-      const thinking = typeof m.thinking === 'string' && m.thinking.trim() ? m.thinking : '';
-      const reasoningParts = Array.isArray(m.reasoning_parts) ? m.reasoning_parts.filter(p => p && p.text) : [];
+      const keepReasoning = lastUserIdx === -1 || idx > lastUserIdx;
+      const thinking = keepReasoning && typeof m.thinking === 'string' && m.thinking.trim() ? m.thinking : '';
+      const reasoningParts = keepReasoning && Array.isArray(m.reasoning_parts) ? m.reasoning_parts.filter(p => p && p.text) : [];
       if (calls.length === 0 && !thinking && reasoningParts.length === 0) {
-        out.push({ role: 'assistant', content: text || '' });
+        if (!text) continue; // skip dead empty assistant rows from prior truncated turns
+        out.push({ role: 'assistant', content: text });
         continue;
       }
       if (calls.length > 0) pending = [];
