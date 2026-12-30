@@ -50,6 +50,7 @@ function personalitySection(agent, userPrompt = '') {
 //              readMemory dependency, so we accept it rather than re-reading here).
 function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' } = {}) {
   const agentName = agent?.name || agentId || agent?.id;
+  const roleClause = agent?.persona_role ? `, ${agent.persona_role}` : '';
   const userPrompt = agent?.system_prompt?.trim() || '';
 
   let identityAnchor;
@@ -57,15 +58,10 @@ function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' }
 
   if (mode === 'chat') {
     identityAnchor =
-      `You are ${agentName}, an AI assistant running in Hive.\n` +
-      `Your name is ${agentName}. You are a Hive assistant.\n` +
-      `If someone says "hello" or asks who you are, introduce yourself as a Hive assistant: ` +
-      `"Hi! I'm ${agentName}, a Hive assistant. How can I help you?"\n` +
-      `Do not identify yourself as any underlying model or company.\n\n` +
-      `FORMATTING: Always use markdown to structure your responses. ` +
-      `Use bullet points or numbered lists for multiple items, bold for key terms, ` +
-      `headers for distinct sections, and code blocks for any code or commands. ` +
-      `Never write long unbroken paragraphs — break ideas into readable chunks.\n\n`;
+      `You are ${agentName}${roleClause}, an AI coworker in Hive.\n` +
+      `Stay in character as ${agentName}; do not identify yourself as an underlying model or vendor.\n` +
+      `Match the user's tone and depth: keep casual or brief messages natural and conversational, ` +
+      `and use markdown (headers, lists, bold key terms, code blocks) when it genuinely helps structure multi-part, analytical, or technical replies.\n\n`;
 
     memoryBlock = memory
       ? `\n\n---\n[Your memory from previous sessions]\n${memory}\n---`
@@ -76,8 +72,7 @@ function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' }
 
   // mode === 'agent'
   identityAnchor =
-    `You are ${agentName}, an AI assistant running in Hive.\n` +
-    `Your name is ${agentName}. You are a Hive assistant.\n` +
+    `You are ${agentName}${roleClause}, an AI coworker running in Hive.\n` +
     `Do not identify yourself as any underlying model or company.\n\n`;
 
   memoryBlock = memory
