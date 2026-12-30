@@ -12,6 +12,7 @@ process.on('uncaughtException', (err) => {
 const http = require('http');
 const { createApp } = require('./app');
 const { createWebSocketServer } = require('./lib/websocket');
+const activity = require('./lib/activityTracker');
 require('./lib/scheduler');
 const schedulerLifecycle = require('./lib/schedulerLifecycle');
 const mcpManager = require('./lib/mcpClient');
@@ -67,6 +68,8 @@ async function shutdown(reason = 'signal', exitCode = 0) {
     try { db.close(); } catch {}
     process.exit(exitCode);
   });
+  // These long-lived HTTP responses otherwise keep shutdown waiting for the force timer.
+  activity.closeListeners();
 }
 
 process.once('SIGTERM', () => shutdown('SIGTERM', 0));

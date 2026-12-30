@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { ChatWindow } from './ChatWindow';
+import { useAgentStore } from '../../stores/agentStore';
+import { useActivityStore } from '../../stores/activityStore';
 
 // ── Mock WebSocket ────────────────────────────────────────────────────────────
 // Captures instances so tests can drive server frames through onmessage.
@@ -61,6 +64,7 @@ describe('ChatWindow streaming state machine', () => {
 
   afterEach(() => {
     cleanup(); // vitest runs without globals:true, so auto-cleanup never registers
+    useActivityStore.setState({ statuses: {}, jobs: {}, chats: {} });
     vi.unstubAllGlobals();
   });
 
@@ -159,6 +163,155 @@ describe('ChatWindow streaming state machine', () => {
     expect(screen.getByPlaceholderText('Message…').disabled).toBe(false);
   });
 
+  it('shows a named assignment and keeps the worker result separate from the chief reply', async () => {
+    render(<ChatWindow agent={{ ...AGENT, id: 'chief-of-staff' }} />);
+    const ws = await sendMessage('Review this');
+    await act(async () => {
+      ws.serverSend({ type: 'tool_call', id: 'job', name: 'spawn_specialist', args: { role: 'Editor', task: 'Check the headline' } });
+    });
+    expect(screen.getByText('Editor')).toBeTruthy();
+    await act(async () => {
+      ws.serverSend({ type: 'tool_result', id: 'job', name: 'spawn_specialist', result: { name: 'Editor', response: 'Cut two words.' } });
+      ws.serverSend({ type: 'chunk', content: 'Here is a shorter headline.' });
+      ws.serverSend({ type: 'done' });
+    });
+    expect(screen.getByText('Here is a shorter headline.')).toBeTruthy();
+    expect(screen.getByText('Cut two words.').closest('details')).toBeTruthy();
+  });
+
+  it('shows parallel workers with real-time streaming tokens, sub-tool activity, live sidebar refresh, and completion counts', async () => {
+    const fetchSpy = vi.spyOn(useAgentStore.getState(), 'fetchAgents').mockResolvedValue();
+    try {
+      render(<ChatWindow agent={{ ...AGENT, id: 'chief-of-staff' }} />);
+      const ws = await sendMessage('Analyze pricing and risks in parallel');
+
+      await act(async () => {
+        ws.serverSend({ type: 'done_partial' });
+        ws.serverSend({ type: 'tool_call', id: 'j1', name: 'delegate_task', args: { coworker: 'Maya', task: 'Research competitor pricing' } });
+        ws.serverSend({ type: 'tool_call', id: 'j2', name: 'spawn_specialist', args: { role: 'Risk Critic', task: 'Identify launch risks' } });
+        ws.serverSend({
+          type: 'worker_start', jobId: 'j1', parentCallId: 'j1', agentId: 'a-maya', name: 'Maya', role: 'Pricing Lead',
+          avatarColor: '#10b981', model: 'anthropic/claude-sonnet-4-6', task: 'Research competitor pricing', created: false, startedAt: Date.now(),
+        });
+        ws.serverSend({
+          type: 'worker_start', jobId: 'j2', parentCallId: 'j2', agentId: 'a-risk', name: 'Risk Critic', role: 'Risk Critic',
+          avatarColor: '#8b5cf6', model: 'llama3', task: 'Identify launch risks', created: true, startedAt: Date.now(),
+        });
+      });
+
+      expect(fetchSpy).toHaveBeenCalled();
+      expect(screen.getByText('2 agents working in parallel')).toBeTruthy();
+      expect(screen.getByText('0/2 done')).toBeTruthy();
+      expect(screen.getByText('Maya')).toBeTruthy();
+      expect(screen.getByText('Risk Critic')).toBeTruthy();
+      expect(screen.getByText('New')).toBeTruthy();
+      expect(screen.getByText('Research competitor pricing')).toBeTruthy();
+      expect(screen.getByText('Identify launch risks')).toBeTruthy();
+
+      // Worker 1 calls web_search while Worker 2 streams live output tokens.
+      await act(async () => {
+        ws.serverSend({ type: 'sub_tool_call', id: 'st1', jobId: 'j1', subAgent: 'Maya', name: 'web_search', args: { query: 'SaaS pricing tiers' } });
+        ws.serverSend({ type: 'token', jobId: 'j2', subAgent: 'Risk Critic', kind: 'content', delta: 'Top risk: churn on annual lock-in.' });
+      });
+
+      expect(screen.getByText('Running web_search…')).toBeTruthy();
+      expect(screen.getByText(/Top risk: churn on annual lock-in\./)).toBeTruthy();
+
+      // Worker 2 finishes while Worker 1 is still running.
+      await act(async () => {
+        ws.serverSend({ type: 'sub_tool_result', id: 'st1', jobId: 'j1', subAgent: 'Maya', name: 'web_search', result: { result: 'found 3 tiers' } });
+        ws.serverSend({ type: 'worker_done', jobId: 'j2', parentCallId: 'j2', agentId: 'a-risk', name: 'Risk Critic', status: 'done', durationMs: 1200, response: 'Top risk: churn on annual lock-in.' });
+        ws.serverSend({ type: 'tool_result', id: 'j2', name: 'spawn_specialist', result: { name: 'Risk Critic', response: 'Top risk: churn on annual lock-in.' } });
+      });
+
+      expect(screen.getByText('1/2 done')).toBeTruthy();
+      expect(screen.getByText('Maya is working')).toBeTruthy();
+
+      // Worker 1 finishes and Chief synthesizes.
+      await act(async () => {
+        ws.serverSend({ type: 'worker_done', jobId: 'j1', parentCallId: 'j1', agentId: 'a-maya', name: 'Maya', status: 'done', durationMs: 2400, response: 'Competitors average $29/mo.' });
+        ws.serverSend({ type: 'tool_result', id: 'j1', name: 'delegate_task', result: { name: 'Maya', response: 'Competitors average $29/mo.' } });
+        ws.serverSend({ type: 'chunk', content: 'Launch at $29/mo with monthly billing.' });
+        ws.serverSend({ type: 'done' });
+      });
+
+      expect(screen.getByText('Launch at $29/mo with monthly billing.')).toBeTruthy();
+      expect(screen.getByText('Competitors average $29/mo.').closest('details')).toBeTruthy();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('keeps completed work and distinguishes stopped assignments from failures', async () => {
+    render(<ChatWindow agent={AGENT} />);
+    const ws = await sendMessage('Compare three reports');
+    await act(async () => {
+      ws.serverSend({ type: 'tool_call', name: 'run_parallel', id: 'p', args: {
+        assignments: ['One', 'Two', 'Three'].map(role => ({ role, task: 'Research' })),
+      } });
+      ws.serverSend({ type: 'worker_done', jobId: 'p:0', status: 'done', response: 'Confirmed' });
+      ws.serverSend({ type: 'worker_done', jobId: 'p:1', status: 'error', error: 'No data' });
+      ws.serverSend({ type: 'worker_done', jobId: 'p:2', status: 'stopped' });
+      ws.serverSend({ type: 'stopped' });
+    });
+    expect(screen.getByText('1 done · 1 failed · 1 stopped')).toBeTruthy();
+    expect(screen.getByText('Confirmed')).toBeTruthy();
+    expect(screen.getByText('No data')).toBeTruthy();
+  });
+
+  it('renders run_parallel live cards and persists a grouped parallel summary after done', async () => {
+    const fetchSpy = vi.spyOn(useAgentStore.getState(), 'fetchAgents').mockResolvedValue();
+    try {
+      render(<ChatWindow agent={{ ...AGENT, id: 'chief-of-staff' }} />);
+      const ws = await sendMessage('Run two specialists in parallel');
+
+      await act(async () => {
+        ws.serverSend({ type: 'done_partial' });
+        ws.serverSend({
+          type: 'tool_call',
+          id: 'par1',
+          name: 'run_parallel',
+          args: {
+            assignments: [
+              { role: 'Strategist', task: 'Outline GTM' },
+              { role: 'Critic', task: 'Stress-test GTM' },
+            ],
+          },
+        });
+        ws.serverSend({ type: 'worker_start', jobId: 'par1:0', parentCallId: 'par1', agentId: 'a-strat', name: 'Strategist', role: 'Strategist', created: true, task: 'Outline GTM', startedAt: Date.now() });
+        ws.serverSend({ type: 'worker_start', jobId: 'par1:1', parentCallId: 'par1', agentId: 'a-crit', name: 'Critic', role: 'Critic', created: true, task: 'Stress-test GTM', startedAt: Date.now() });
+      });
+
+      expect(screen.getByText('2 agents working in parallel')).toBeTruthy();
+      expect(screen.getByText('Strategist')).toBeTruthy();
+      expect(screen.getByText('Critic')).toBeTruthy();
+
+      await act(async () => {
+        ws.serverSend({
+          type: 'tool_result',
+          id: 'par1',
+          name: 'run_parallel',
+          result: {
+            parallel: true,
+            results: [
+              { jobId: 'par1:0', agentId: 'a-strat', name: 'Strategist', role: 'Strategist', created: true, task: 'Outline GTM', status: 'done', durationMs: 900, response: 'Start with design partners.' },
+              { jobId: 'par1:1', agentId: 'a-crit', name: 'Critic', role: 'Critic', created: true, task: 'Stress-test GTM', status: 'done', durationMs: 1100, response: 'Watch CAC payback.' },
+            ],
+          },
+        });
+        ws.serverSend({ type: 'chunk', content: 'Combined GTM plan.' });
+        ws.serverSend({ type: 'done' });
+      });
+
+      expect(screen.getByText('Combined GTM plan.')).toBeTruthy();
+      expect(screen.getByText('2 agents worked in parallel')).toBeTruthy();
+      expect(screen.getByText('Start with design partners.').closest('details')).toBeTruthy();
+      expect(screen.getByText('Watch CAC payback.').closest('details')).toBeTruthy();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('does not send when the agent has no model', () => {
     render(<ChatWindow agent={{ ...AGENT, model: '' }} />);
     const box = screen.getByPlaceholderText('No model assigned — edit this agent first');
@@ -199,7 +352,12 @@ describe('ChatWindow streaming state machine', () => {
 
   it('auto-sends initialPrompt once when navigated from the Home command bar', async () => {
     const onConsumed = vi.fn();
-    render(<ChatWindow agent={AGENT} initialPrompt="Summarize today's priorities" onInitialPromptConsumed={onConsumed} />);
+    await act(async () => {
+      render(<StrictMode>
+        <ChatWindow agent={AGENT} initialPrompt="Summarize today's priorities" onInitialPromptConsumed={onConsumed} />
+      </StrictMode>);
+    });
+    expect(MockWebSocket.instances).toHaveLength(1);
 
     const ws = lastSocket();
     expect(ws).toBeTruthy();
@@ -209,5 +367,71 @@ describe('ChatWindow streaming state machine', () => {
     const frame = JSON.parse(ws.sent[0]);
     expect(frame.messages.at(-1)).toEqual({ role: 'user', content: "Summarize today's priorities" });
     expect(onConsumed).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an explicit older thread separate from delegated work and other active chats', async () => {
+    useActivityStore.setState({ statuses: { a1: 'streaming' } });
+    render(<ChatWindow agent={AGENT} initialSessionId="old" lockToSession />);
+    expect(MockWebSocket.instances).toHaveLength(0);
+    await act(async () => useActivityStore.setState({ chats: { a1: 'new' } }));
+    expect(MockWebSocket.instances).toHaveLength(0);
+    const input = screen.getByPlaceholderText('Message…');
+    fireEvent.change(input, { target: { value: 'draft' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('draft');
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it('re-attaches to an active background run when returning to the Chief of Staff tab', async () => {
+    useActivityStore.setState({ statuses: { 'chief-of-staff': 'streaming' }, jobs: {}, chats: { 'chief-of-staff': 'sess-live' } });
+    render(<ChatWindow agent={{ ...AGENT, id: 'chief-of-staff' }} />);
+
+    expect(MockWebSocket.instances).toHaveLength(1);
+    const ws = lastSocket();
+    await act(async () => { ws.open(); });
+
+    expect(ws.sent).toHaveLength(1);
+    expect(JSON.parse(ws.sent[0])).toEqual({ type: 'attach' });
+
+    await act(async () => {
+      ws.serverSend({
+        type: 'run_snapshot',
+        agentId: 'chief-of-staff',
+        sessionId: 'sess-live',
+        startedAt: Date.now() - 2500,
+        messages: [{ role: 'user', content: 'Research AI marketing trends', timestamp: Date.now() - 2500 }],
+        phase: 'tools',
+        priorText: '',
+        currentText: '',
+        streamingText: '',
+        streamingThinking: '',
+        thinkingDurationMs: null,
+        liveTools: [{ id: 'p1', name: 'run_parallel', args: { assignments: [] }, result: null, status: 'pending' }],
+        liveWorkers: [
+          {
+            jobId: 'p1:0', parentCallId: 'p1', agentId: 'w1', name: 'Marketing Trend Analyst',
+            role: 'Marketing Trend Analyst', avatarColor: '#10b981', model: 'llama3',
+            task: 'Analyze 2026 trends', created: true, status: 'running', phase: 'writing',
+            currentTool: null, currentToolArgs: null, subTools: [], streamThinking: '',
+            streamText: 'AI creative adoption rose 40%.', response: null, error: null,
+            startedAt: Date.now() - 2000, finishedAt: null, durationMs: null,
+          },
+        ],
+        compactedInfo: null,
+        stats: null,
+        sessionSaveError: null,
+      });
+    });
+
+    expect(screen.getByText('Research AI marketing trends')).toBeTruthy();
+    expect(screen.getByText('Marketing Trend Analyst')).toBeTruthy();
+    expect(screen.getByText(/AI creative adoption rose 40%\./)).toBeTruthy();
+
+    await act(async () => {
+      ws.serverSend({ type: 'chunk', content: 'Final combined synthesis.' });
+      ws.serverSend({ type: 'done', sessionId: 'sess-live' });
+    });
+
+    expect(screen.getByText('Final combined synthesis.')).toBeTruthy();
   });
 });

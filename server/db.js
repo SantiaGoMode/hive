@@ -32,6 +32,9 @@ if (IS_TEST && path.resolve(DB_PATH) === path.resolve(PROD_DB_PATH)) {
 if (!fs.existsSync(HIVE_DIR)) fs.mkdirSync(HIVE_DIR, { recursive: true, mode: 0o700 });
 
 const db = new Database(DB_PATH);
+// Older Hive databases have no legacy-import marker. An empty roster in
+// one of those databases may be the result of an intentional deletion.
+const existingHive = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agents'").get();
 
 // Explicit SQLite operating policy: WAL permits readers during writes, NORMAL
 // is the documented durability/performance balance for WAL, and busy_timeout
@@ -334,15 +337,13 @@ for (const [k, v] of Object.entries(settingsDefaults)) insertSetting.run(k, v);
 // ── One-time migration from legacy installations ──────────────────────────────
 // Migrated agents keep their existing workspace paths so memory/sessions survive.
 
-function migrate() {
-  const count = db.prepare('SELECT COUNT(*) as n FROM agents').get().n;
-  if (count > 0) return;
-
+function importLegacyAgents() {
   // Try migrating from legacy DB first
   const oldDbPath = path.join(os.homedir(), '.openclaw-dash', 'ui-metadata.db');
   if (fs.existsSync(oldDbPath)) {
+    let oldDb;
     try {
-      const oldDb = new Database(oldDbPath);
+      oldDb = new Database(oldDbPath, { readonly: true, fileMustExist: true });
       const rows = oldDb.prepare('SELECT * FROM agents').all();
       if (rows.length > 0) {
         const ins = db.prepare(`
@@ -359,12 +360,11 @@ function migrate() {
             if (s.key === 'ollama_url') insertSetting.run(s.key, s.value);
           }
         } catch (e) { logSwallowed('db:legacySettingsMigration', e); }
-        oldDb.close();
         console.log(`[hive] migrated ${rows.length} agent(s) from previous database`);
         return;
       }
-      oldDb.close();
     } catch (e) { logSwallowed('db:legacyDbMigration', e); }
+    finally { oldDb?.close(); }
   }
 
   // Fall back: try importing from legacy config
@@ -425,6 +425,14 @@ function migrate() {
   if (migrated > 0) console.log(`[hive] migrated ${migrated} agent(s) from legacy config`);
 }
 
-migrate();
+db.transaction(() => {
+  const marker = 'legacy_agents_imported_v1';
+  if (db.prepare('SELECT 1 FROM app_settings WHERE key=?').get(marker)) return;
+  const defaultHome = path.dirname(PROD_DB_PATH);
+  const standardInstall = path.resolve(HIVE_DIR) === defaultHome && path.resolve(DB_PATH) === PROD_DB_PATH;
+  const optIn = process.env.HIVE_IMPORT_LEGACY === '1';
+  if (!IS_TEST && !existingHive && (standardInstall || optIn)) importLegacyAgents();
+  insertSetting.run(marker, '1');
+}).immediate();
 
 module.exports = db;

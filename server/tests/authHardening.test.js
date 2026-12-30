@@ -13,6 +13,8 @@ const {
   requireHiveAuth,
 } = require('../lib/auth');
 const { createWebSocketServer } = require('../lib/websocket');
+const { once } = require('node:events');
+const activity = require('../lib/activityTracker');
 
 function makeApp(options = {}) {
   const app = express();
@@ -147,6 +149,28 @@ describe('WebSocket hardening', () => {
       protocols: [protocol],
     });
     assert.equal(badOrigin.statusCode, 403);
+  });
+
+  it('authenticates activity viewers and delivers a snapshot followed by live updates', async () => {
+    const server = http.createServer();
+    createWebSocketServer(server, { token: 'secret-token' });
+    servers.push(server);
+    const url = `ws://127.0.0.1:${await listen(server)}/ws/activity`;
+    assert.equal((await connectWebSocket(url)).statusCode, 401);
+    const protocol = `hive-auth.${Buffer.from('secret-token').toString('base64url')}`;
+    const forbidden = await connectWebSocket(url, { protocols: [protocol], origin: 'https://evil.test' });
+    assert.equal(forbidden.statusCode, 403);
+    const ws = new WebSocket(url, protocol);
+    try {
+      const options = { signal: AbortSignal.timeout(3000) };
+      const [snapshot] = await once(ws, 'message', options);
+      assert.deepEqual(JSON.parse(snapshot), activity.snapshot());
+      const saved = once(ws, 'message', options);
+      activity.sessionSaved('agent', 'thread');
+      assert.deepEqual(JSON.parse((await saved)[0]), { type: 'session_saved', agentId: 'agent', sessionId: 'thread' });
+    } finally {
+      ws.close();
+    }
   });
 
   it('accepts authorized chat upgrades', async () => {

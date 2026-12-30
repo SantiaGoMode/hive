@@ -8,6 +8,7 @@
 // profiles, skills, and an allowlist of safe settings only. Secrets are never
 // returned or writable here (that stays on the Settings page / secrets.js).
 const db = require('../../db');
+const { updateSkill } = require('../skillCatalog');
 const staffDirectory = require('../staffDirectory');
 const { v4 } = require('../uuid');
 
@@ -239,22 +240,14 @@ module.exports = {
       const nextName = new_name != null ? String(new_name).trim() : row.name;
       if (!nextName) return { error: 'name cannot be empty' };
       try {
-        db.prepare('UPDATE skills SET name=?, description=?, instructions=?, updated_at=unixepoch() WHERE id=?')
-          .run(nextName,
-            description != null ? String(description).trim() : row.description,
-            instructions != null ? String(instructions) : row.instructions,
-            row.id);
-      } catch {
+        updateSkill(row, {
+          name: nextName,
+          description: description != null ? String(description).trim() : row.description,
+          instructions: instructions != null ? String(instructions) : row.instructions,
+        });
+      } catch (e) {
+        if (e.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw e;
         return { error: `A skill named "${nextName}" already exists.` };
-      }
-      // Propagate a rename into staff profiles that reference the old name.
-      if (nextName !== row.name) {
-        for (const p of db.prepare('SELECT id, skills FROM staff_profiles').all()) {
-          let skills; try { skills = JSON.parse(p.skills || '[]'); } catch { continue; }
-          if (!Array.isArray(skills) || !skills.includes(row.name)) continue;
-          db.prepare('UPDATE staff_profiles SET skills=?, updated_at=unixepoch() WHERE id=?')
-            .run(JSON.stringify(skills.map(s => (s === row.name ? nextName : s))), p.id);
-        }
       }
       return { success: true, skill: { id: row.id, name: nextName } };
     },

@@ -200,13 +200,13 @@ export function SetupPage() {
           <CheckCircle2 size={40} className="text-green-400 mx-auto mb-4" />
           <h2 className="text-xl font-semibold text-gray-100">You're set</h2>
           <p className="text-sm text-gray-400 mt-2 max-w-md mx-auto">
-            {status?.ollama?.reachable && status.ollama.installed_models === 0
-              ? 'Next: pull a local model from the Models page, then create your first agent with one click.'
-              : 'Next: create your first agent — a one-click starter is waiting on the Models page.'}
+            {modelReady
+              ? 'Give your Chief of Staff a goal on Home. You can bring in coworkers as you go.'
+              : 'Choose a model with tool calling, then talk to your Chief of Staff on Home.'}
           </p>
           <div className="flex justify-center gap-3 mt-8">
             <Button variant="secondary" onClick={() => setStep(prevStep(step))} disabled={finishing}>Back</Button>
-            <Button onClick={() => finish('/models')} disabled={finishing}>
+            <Button onClick={() => finish(modelReady ? '/' : '/models')} disabled={finishing}>
               {finishing ? 'Finishing…' : 'Finish setup'}
             </Button>
           </div>

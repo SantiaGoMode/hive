@@ -5,6 +5,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { cn, formatDate, download } from '../../lib/utils';
 import { useActivityStore } from '../../stores/activityStore';
+import { formatJobPhase } from '../../lib/chiefOfStaff';
 import { modelBadge } from '../../lib/modelLabels';
 
 const EXPORT_FIELDS = [
@@ -15,6 +16,7 @@ const EXPORT_FIELDS = [
 export function AgentCard({ agent, onEdit, onDelete }) {
   const navigate = useNavigate();
   const isStreaming = useActivityStore(s => s.statuses[agent.id] === 'streaming');
+  const activeJob = useActivityStore(s => Object.values(s.jobs || {}).find(j => j.agentId === agent.id) || null);
   const model = agent.model ? modelBadge(agent.model) : null;
 
   const handleExport = (e) => {
@@ -71,6 +73,20 @@ export function AgentCard({ agent, onEdit, onDelete }) {
       {agent.persona_role && model && (
         <div className="-mt-1">
           <Badge color={model.color} className="max-w-full truncate text-[11px]" title={model.title}>{model.text}</Badge>
+        </div>
+      )}
+
+      {activeJob && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] px-2.5 py-1.5 text-[11px]">
+          <div className="flex items-center gap-1.5 text-amber-300 font-medium min-w-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+            <span className="truncate">{formatJobPhase(activeJob.phase, activeJob.currentTool)}</span>
+          </div>
+          {activeJob.task && (
+            <p className="text-gray-400 truncate mt-0.5" title={activeJob.task}>
+              {activeJob.task}
+            </p>
+          )}
         </div>
       )}
 

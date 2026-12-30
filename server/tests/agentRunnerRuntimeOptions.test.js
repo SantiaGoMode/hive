@@ -5,6 +5,23 @@ const providers = require('../lib/providers');
 const { runAgentOnce } = require('../lib/agentRunner');
 
 describe('runAgentOnce runtime model options', () => {
+  it('preserves an explicit reasoning-off setting on delegated work', async () => {
+    const original = providers.streamChat;
+    let options;
+    providers.streamChat = async function* (_, config) {
+      options = config.options;
+      yield { type: 'content', delta: 'complete' };
+      yield { type: 'done', reason: 'stop' };
+    };
+    try {
+      await runAgentOnce({ id: 'worker', model: 'local', reasoning: false, tools: [] },
+        [{ role: 'user', content: 'task' }], 'http://unused', 1);
+      assert.equal(options.reasoning, false);
+    } finally {
+      providers.streamChat = original;
+    }
+  });
+
   it('passes the agent temperature, output limit, and context length to the provider', async () => {
     const originalStreamChat = providers.streamChat;
     let seen;

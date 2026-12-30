@@ -6,6 +6,9 @@ import {
   FileCode2, Wrench, Sparkles, X, MessageSquare, UserRound,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { CHIEF_ID } from '../lib/chiefOfStaff';
+import { useActivityStore } from '../stores/activityStore';
+import { useMemoryDraft } from '../hooks/useMemoryDraft';
 import { ChatWindow } from '../components/chat/ChatWindow';
 import { SessionList } from '../components/sessions/SessionList';
 import { AgentEditor } from '../components/agents/AgentEditor';
@@ -18,58 +21,9 @@ import { modelBadge } from '../lib/modelLabels';
 import { toast } from '../stores/toastStore';
 
 function InspectorMemoryTab({ agentId }) {
-  const [content, setContent] = useState('');
-  const [savedContent, setSavedContent] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.getAgentMemory(agentId);
-      const text = typeof res === 'string' ? res : (res?.content || '');
-      setContent(text);
-      setSavedContent(text);
-    } catch {
-      setContent('');
-      setSavedContent('');
-    } finally {
-      setLoading(false);
-    }
-  }, [agentId]);
-
+  const memory = useMemoryDraft(agentId);
+  const { load } = memory;
   useEffect(() => { load(); }, [load]);
-
-  const dirty = content !== savedContent;
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await api.updateAgentMemory(agentId, content);
-      setSavedContent(content);
-      toast.success('Memory saved');
-    } catch (e) {
-      toast.error(e.message || 'Failed to save memory');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleClear = async () => {
-    setSaving(true);
-    try {
-      await api.clearAgentMemory(agentId);
-      setContent('');
-      setSavedContent('');
-      toast.success('Memory cleared');
-    } catch (e) {
-      toast.error(e.message || 'Failed to clear memory');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (loading) return <p className="text-xs text-gray-500 text-center py-8">Loading memory…</p>;
 
   return (
     <div className="flex flex-col h-full gap-2.5">
@@ -80,17 +34,18 @@ function InspectorMemoryTab({ agentId }) {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={load}
+            onClick={memory.reload}
+            disabled={memory.loading || memory.saving}
             title="Reload memory"
             className="p-1 text-gray-500 hover:text-gray-200 rounded hover:bg-[var(--hive-surface-hover)] transition-colors"
           >
             <RefreshCw size={12} />
           </button>
-          {savedContent && (
+          {memory.saved && (
             <button
               type="button"
-              onClick={handleClear}
-              disabled={saving}
+              onClick={memory.clear}
+              disabled={memory.saving}
               title="Clear memory"
               className="p-1 text-gray-500 hover:text-red-400 rounded hover:bg-[var(--hive-surface-hover)] transition-colors disabled:opacity-40"
             >
@@ -101,18 +56,18 @@ function InspectorMemoryTab({ agentId }) {
       </div>
 
       <textarea
-        value={content}
-        onChange={e => setContent(e.target.value)}
+        value={memory.text}
+        onChange={e => memory.edit(e.target.value)}
         placeholder="No memories recorded yet. Add facts, preferences, or project conventions for this coworker…"
         className="flex-1 min-h-[240px] w-full bg-[var(--hive-surface)] border border-[var(--hive-border)] rounded-xl p-3 text-xs font-mono text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[var(--hive-border-strong)] resize-none leading-relaxed"
       />
 
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-gray-500 font-mono">
-          {content.length.toLocaleString()} chars
+          {memory.text.length.toLocaleString()} chars
         </span>
-        <Button size="sm" onClick={handleSave} disabled={!dirty || saving}>
-          <Save size={12} /> {saving ? 'Saving…' : 'Save memory'}
+        <Button size="sm" onClick={memory.save} disabled={!memory.dirty || memory.saving}>
+          <Save size={12} /> {memory.saving ? 'Saving…' : 'Save memory'}
         </Button>
       </div>
     </div>
@@ -371,6 +326,12 @@ function InspectorWorkspaceTab({ agent }) {
 
 export function ChatPage() {
   const { agentId } = useParams();
+  // A newly opened thread must never inherit another coworker's messages
+  // while its profile and saved conversation are loading independently.
+  return <AgentChat key={agentId} agentId={agentId} />;
+}
+
+function AgentChat({ agentId }) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -385,7 +346,11 @@ export function ChatPage() {
   const [chatKey, setChatKey] = useState(0);
   const [initialMessages, setInitialMessages] = useState([]);
   const [initialSessionId, setInitialSessionId] = useState(null);
+  const [explicitSession, setExplicitSession] = useState(() => Boolean(location.state?.sessionId));
   const [initialPrompt, setInitialPrompt] = useState(null);
+  // Clearing the prompt from browser history must not trigger an older thread load.
+  const [openedFromHome] = useState(() => Boolean(location.state?.initialPrompt));
+  const sessionRequest = useRef(0);
   const [sessionListKey, setSessionListKey] = useState(0);
   const chatMessagesRef = useRef([]);
 
@@ -404,9 +369,10 @@ export function ChatPage() {
     if (!location.state?.sessionId) {
       setInitialMessages([]);
       setInitialSessionId(null);
+      setExplicitSession(false);
       setChatKey(k => k + 1);
     }
-  }, [agentId, location.state?.newChat, location.state?.sessionId, location.state?.view]);
+  }, [agentId, location.state?.newChat, location.state?.sessionId, location.state?.view, location.state?.resume]);
 
   // Capture an initialPrompt sent from Home's prompt-first composer, then clear route state
   // so browser refresh doesn't re-send it.
@@ -420,46 +386,82 @@ export function ChatPage() {
     navigate(location.pathname, { replace: true, state: {} });
   }, [location.pathname, location.state?.initialPrompt, navigate]);
 
-  // Auto-load a session when navigated here from sidebar or search results
+  // Auto-load a session when navigated here from sidebar or search results.
+  // When returning to Chief of Staff via browser Back/refresh (no explicit session,
+  // prompt, or newChat) and Chief is idle, load its latest thread so finished
+  // background work is immediately visible.
   useEffect(() => {
+    const request = ++sessionRequest.current;
     const sessId = location.state?.sessionId;
-    if (!sessId) return;
-    api.getSession(agentId, sessId)
-      .then(session => {
-        setInitialMessages(session.messages.map(m => ({ ...m, timestamp: m.timestamp || Date.now() })));
-        setInitialSessionId(sessId);
-        setInitialPrompt(null);
-        setChatKey(k => k + 1);
-      })
-      .catch(() => {});
-  }, [agentId, location.state?.sessionId]);
+    if (sessId) {
+      api.getSession(agentId, sessId)
+        .then(session => {
+          if (request !== sessionRequest.current) return;
+          setInitialMessages(session.messages.map(m => ({ ...m, timestamp: m.timestamp || Date.now() })));
+          setInitialSessionId(sessId);
+          setExplicitSession(true);
+          setInitialPrompt(null);
+          setChatKey(k => k + 1);
+        })
+        .catch(() => {});
+      return;
+    }
+    if (
+      agentId === CHIEF_ID
+      && !openedFromHome
+      && !location.state?.newChat
+      && !location.state?.initialPrompt
+      && !useActivityStore.getState().chats[CHIEF_ID]
+    ) {
+      api.getSessions(CHIEF_ID)
+        .then(list => {
+          const latest = Array.isArray(list) ? list[0] : null;
+          if (request !== sessionRequest.current || !latest?.id) return null;
+          return api.getSession(CHIEF_ID, latest.id).then(session => ({ id: latest.id, session }));
+        })
+        .then(res => {
+          if (request !== sessionRequest.current || !res?.session) return;
+          // If an active run started/connected while loading, let ChatWindow re-attach instead.
+          if (useActivityStore.getState().chats[CHIEF_ID]) return;
+          setInitialMessages(res.session.messages.map(m => ({ ...m, timestamp: m.timestamp || Date.now() })));
+          setInitialSessionId(res.id);
+          setExplicitSession(false);
+          setInitialPrompt(null);
+          setChatKey(k => k + 1);
+        })
+        .catch(() => {});
+    }
+    return undefined;
+  }, [agentId, openedFromHome, location.state?.sessionId, location.state?.newChat, location.state?.initialPrompt, location.state?.resume]);
 
   const startNewChat = useCallback(() => {
+    sessionRequest.current++;
     setInitialMessages([]);
     setInitialSessionId(null);
+    setExplicitSession(false);
     setInitialPrompt(null);
     setChatKey(k => k + 1);
   }, []);
 
   const loadSession = useCallback(async (sessId) => {
+    const request = ++sessionRequest.current;
     try {
       const session = await api.getSession(agentId, sessId);
+      if (request !== sessionRequest.current) return;
       setInitialMessages(session.messages.map(m => ({ ...m, timestamp: m.timestamp || Date.now() })));
       setInitialSessionId(sessId);
+      setExplicitSession(true);
       setInitialPrompt(null);
       setChatKey(k => k + 1);
     } catch {
-      setInitialMessages([]);
+      if (request === sessionRequest.current) toast.error('Could not load this conversation.');
     }
   }, [agentId]);
 
   const handleSessionSaved = useCallback(() => {
     setSessionListKey(k => k + 1);
     loadAgent(true);
-    try {
-      window.dispatchEvent(new CustomEvent('hive:session-saved', { detail: { agentId } }));
-    } catch { /* ignore in non-browser env */ }
-  }, [agentId, loadAgent]);
+  }, [loadAgent]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -620,6 +622,7 @@ export function ChatPage() {
             agent={agent}
             initialMessages={initialMessages}
             initialSessionId={initialSessionId}
+            lockToSession={explicitSession}
             initialPrompt={initialPrompt}
             onInitialPromptConsumed={() => setInitialPrompt(null)}
             onSessionSaved={handleSessionSaved}

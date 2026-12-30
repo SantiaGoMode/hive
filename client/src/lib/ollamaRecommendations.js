@@ -1,70 +1,53 @@
 export const OLLAMA_RECOMMENDATIONS = [
-  // Small / fast
-  { name: 'llama3.2:1b', title: 'Llama 3.2 1B', family: 'Small', sizeLabel: '1B', estimatedRamGb: 1.5, description: 'Tiny, fast local assistant for quick drafts and light tasks.' },
-  { name: 'llama3.2:3b', title: 'Llama 3.2 3B', family: 'Small', sizeLabel: '3B', estimatedRamGb: 3, description: 'Fast everyday assistant for smaller systems.' },
-  { name: 'gemma3:1b', title: 'Gemma 3 1B', family: 'Small', sizeLabel: '1B', estimatedRamGb: 1.5, description: 'Very small general model for low-latency runs.' },
-  { name: 'gemma3:4b', title: 'Gemma 3 4B', family: 'Small', sizeLabel: '4B', estimatedRamGb: 4, description: 'Compact general model with strong speed.' },
-  { name: 'phi3:mini', title: 'Phi 3 Mini', family: 'Small', sizeLabel: '3.8B', estimatedRamGb: 4, description: 'Lightweight reasoning model for simple local tasks.' },
-  { name: 'phi4-mini', title: 'Phi 4 Mini', family: 'Small', sizeLabel: 'Mini', estimatedRamGb: 4, description: 'Small Microsoft model for responsive local reasoning.' },
-  { name: 'stable-code', title: 'Stable Code', family: 'Coding', sizeLabel: '3B', estimatedRamGb: 3, description: 'Small coding model for completion and generation.' },
+  // ── Agents (tool-native multi-step models across families) ──────────────────
+  { name: 'gemma4:e4b', title: 'Gemma 4 E4B', family: 'Agents', sizeLabel: 'E4B', estimatedRamGb: 5, capabilities: ['tools', 'thinking', 'vision'], description: 'Compact Google Gemma 4 with native tool calling, reasoning, and vision (128K context).' },
+  { name: 'gemma4:12b', title: 'Gemma 4 12B', family: 'Agents', sizeLabel: '12B', estimatedRamGb: 9, capabilities: ['tools', 'thinking', 'vision'], description: 'Well-balanced Gemma 4 workstation model for reliable tool calling, coding, and vision (256K context).' },
+  { name: 'gemma4:26b', title: 'Gemma 4 26B MoE', family: 'Agents', sizeLabel: '26B MoE', estimatedRamGb: 18, capabilities: ['tools', 'thinking', 'vision'], description: 'Fast Mixture-of-Experts Gemma 4 (4B active) with native tools, reasoning, and 256K context.' },
+  { name: 'gemma4:31b', title: 'Gemma 4 31B', family: 'Agents', sizeLabel: '31B', estimatedRamGb: 22, capabilities: ['tools', 'thinking', 'vision'], description: 'Dense flagship Gemma 4 for heavy reasoning, multi-step tool chains, and vision.' },
+  { name: 'gpt-oss:20b', title: 'GPT-OSS 20B', family: 'Agents', sizeLabel: '20B MoE', estimatedRamGb: 14, capabilities: ['tools', 'thinking'], description: 'OpenAI open-weight MoE model built for strong tool calling and reasoning on consumer hardware.' },
+  { name: 'gpt-oss:120b', title: 'GPT-OSS 120B', family: 'Agents', sizeLabel: '120B MoE', estimatedRamGb: 68, capabilities: ['tools', 'thinking'], description: 'Flagship OpenAI open-weight MoE agent model for high-memory workstations.' },
+  { name: 'mistral-small3.2', title: 'Mistral Small 3.2 24B', family: 'Agents', sizeLabel: '24B', estimatedRamGb: 16, capabilities: ['tools', 'vision'], description: 'Tuned for reliable function calling, instruction following, and low repetition.' },
+  { name: 'mistral-nemo:12b', title: 'Mistral Nemo 12B', family: 'Agents', sizeLabel: '12B', estimatedRamGb: 8, capabilities: ['tools'], description: 'Compact 128K-context Mistral model with solid function calling.' },
+  { name: 'llama3.3', title: 'Llama 3.3 70B', family: 'Agents', sizeLabel: '70B', estimatedRamGb: 44, capabilities: ['tools'], description: 'Meta 70B model with strong multi-step tool calling and multilingual instruction following.' },
+  { name: 'llama4:scout', title: 'Llama 4 Scout', family: 'Agents', sizeLabel: '109B MoE', estimatedRamGb: 67, capabilities: ['tools', 'vision'], description: 'Meta natively multimodal MoE (17B active) with long context, vision, and tool calling.' },
+  { name: 'qwen3:8b', title: 'Qwen 3 8B', family: 'Agents', sizeLabel: '8B', estimatedRamGb: 6, capabilities: ['tools', 'thinking'], description: 'Fast Qwen 3 model for everyday agentic and reasoning workflows.' },
+  { name: 'qwen3:14b', title: 'Qwen 3 14B', family: 'Agents', sizeLabel: '14B', estimatedRamGb: 10, capabilities: ['tools', 'thinking'], description: 'Strong mid-size Qwen 3 for tool-heavy multi-step coworkers.' },
+  { name: 'qwen3:30b', title: 'Qwen 3 30B MoE', family: 'Agents', sizeLabel: '30B MoE', estimatedRamGb: 19, capabilities: ['tools', 'thinking'], description: 'Fast Qwen 3 Mixture-of-Experts (3B active) with strong tool calling.' },
+  { name: 'qwen3:32b', title: 'Qwen 3 32B', family: 'Agents', sizeLabel: '32B', estimatedRamGb: 22, capabilities: ['tools', 'thinking'], description: 'Dense high-capacity Qwen 3 for complex multi-step agent tasks.' },
+  { name: 'qwen3.5', title: 'Qwen 3.5', family: 'Agents', sizeLabel: 'Latest', estimatedRamGb: 18, capabilities: ['tools', 'thinking', 'vision'], description: 'Multimodal Qwen 3.5 family for agent workflows with vision and reasoning.' },
+  { name: 'glm-4.7-flash', title: 'GLM-4.7 Flash', family: 'Agents', sizeLabel: '30B MoE', estimatedRamGb: 19, capabilities: ['tools', 'thinking'], description: '30B-A3B MoE with 198K context, native tool calling, and fast local throughput.' },
+  { name: 'granite4:3b', title: 'Granite 4 3B', family: 'Agents', sizeLabel: '3B', estimatedRamGb: 3, capabilities: ['tools'], description: 'Compact IBM Granite 4 model tuned for structured enterprise tool calling.' },
+  { name: 'granite4:32b-a9b-h', title: 'Granite 4 32B MoE', family: 'Agents', sizeLabel: '32B MoE', estimatedRamGb: 20, capabilities: ['tools'], description: 'Hybrid MoE IBM Granite 4 (9B active) built for reliable enterprise agent workflows.' },
+  { name: 'qwen2.5:7b', title: 'Qwen 2.5 7B', family: 'Agents', sizeLabel: '7B', estimatedRamGb: 5, capabilities: ['tools'], description: 'Proven lightweight Qwen 2.5 model for tool use on smaller machines.' },
 
-  // General chat
-  { name: 'mistral:7b', title: 'Mistral 7B', family: 'General', sizeLabel: '7B', estimatedRamGb: 5, description: 'Fast, reliable general-purpose local model.' },
-  { name: 'llama3.1:8b', title: 'Llama 3.1 8B', family: 'General', sizeLabel: '8B', estimatedRamGb: 6, description: 'Strong general chat model with broad compatibility.' },
-  { name: 'llama3.2', title: 'Llama 3.2', family: 'General', sizeLabel: '3B', estimatedRamGb: 3, description: 'Default Llama 3.2 tag, good for quick local use.' },
-  { name: 'gemma3:12b', title: 'Gemma 3 12B', family: 'General', sizeLabel: '12B', estimatedRamGb: 8, description: 'Mid-size general model with good quality per GB.' },
-  { name: 'mistral-nemo:12b', title: 'Mistral Nemo 12B', family: 'General', sizeLabel: '12B', estimatedRamGb: 8, description: 'Larger local general model for machines with more memory.' },
-  { name: 'dolphin3', title: 'Dolphin 3', family: 'General', sizeLabel: '8B', estimatedRamGb: 6, description: 'General-purpose model tuned for helpful instruction following.' },
-  { name: 'olmo2:7b', title: 'OLMo 2 7B', family: 'General', sizeLabel: '7B', estimatedRamGb: 5, description: 'Open general model for local experiments.' },
-  { name: 'olmo2:13b', title: 'OLMo 2 13B', family: 'General', sizeLabel: '13B', estimatedRamGb: 9, description: 'Larger OLMo 2 variant for higher-quality general use.' },
-  { name: 'gemma3:27b', title: 'Gemma 3 27B', family: 'General', sizeLabel: '27B', estimatedRamGb: 18, description: 'High-quality general model for high-memory systems.' },
-  { name: 'command-r:35b', title: 'Command R 35B', family: 'General', sizeLabel: '35B', estimatedRamGb: 24, description: 'Larger model for chat, RAG, and document-heavy work.' },
+  // ── Coding (agentic software engineering & code generation) ─────────────────
+  { name: 'devstral', title: 'Devstral 24B', family: 'Coding', sizeLabel: '24B', estimatedRamGb: 15, capabilities: ['tools'], description: 'Mistral + All Hands AI software engineering agent model tuned for codebase edits and tool loops.' },
+  { name: 'devstral-small-2', title: 'Devstral Small 2 24B', family: 'Coding', sizeLabel: '24B', estimatedRamGb: 16, capabilities: ['tools', 'vision'], description: 'Next-gen Devstral coding agent with multi-file editing, tool use, and screenshot vision.' },
+  { name: 'qwen3-coder:30b', title: 'Qwen3 Coder 30B', family: 'Coding', sizeLabel: '30B MoE', estimatedRamGb: 20, capabilities: ['tools'], description: 'Fast MoE agentic coding model built for repo navigation, diffs, and tool execution.' },
+  { name: 'qwen2.5-coder:7b', title: 'Qwen 2.5 Coder 7B', family: 'Coding', sizeLabel: '7B', estimatedRamGb: 5, capabilities: ['tools'], description: 'Strong lightweight coding model with modest memory needs.' },
+  { name: 'qwen2.5-coder:14b', title: 'Qwen 2.5 Coder 14B', family: 'Coding', sizeLabel: '14B', estimatedRamGb: 9, capabilities: ['tools'], description: 'Reliable mid-size coding model for local development workflows.' },
+  { name: 'qwen2.5-coder:32b', title: 'Qwen 2.5 Coder 32B', family: 'Coding', sizeLabel: '32B', estimatedRamGb: 22, capabilities: ['tools'], description: 'High-capacity dense coding model for complex refactors and reviews.' },
+  { name: 'codestral:22b', title: 'Codestral 22B', family: 'Coding', sizeLabel: '22B', estimatedRamGb: 15, capabilities: [], description: 'Mistral code generation and fill-in-the-middle specialist.' },
+  { name: 'deepseek-coder-v2:16b', title: 'DeepSeek Coder V2 16B', family: 'Coding', sizeLabel: '16B MoE', estimatedRamGb: 12, capabilities: [], description: 'MoE code model with strong multilingual coding performance.' },
 
-  // Agent / tool use
-  { name: 'qwen2.5:7b', title: 'Qwen 2.5 7B', family: 'Agents', sizeLabel: '7B', estimatedRamGb: 5, description: 'Good balance for tool use, agents, and everyday tasks.' },
-  { name: 'qwen2.5:14b', title: 'Qwen 2.5 14B', family: 'Agents', sizeLabel: '14B', estimatedRamGb: 9, description: 'Stronger agent/tool-use model for more complex tasks.' },
-  { name: 'qwen2.5:32b', title: 'Qwen 2.5 32B', family: 'Agents', sizeLabel: '32B', estimatedRamGb: 22, description: 'Large agent-capable model for high-memory machines.' },
-  { name: 'qwen3:8b', title: 'Qwen 3 8B', family: 'Agents', sizeLabel: '8B', estimatedRamGb: 6, description: 'Newer Qwen model for agentic and reasoning workflows.' },
-  { name: 'qwen3:14b', title: 'Qwen 3 14B', family: 'Agents', sizeLabel: '14B', estimatedRamGb: 10, description: 'Mid-size Qwen 3 for tool-heavy agent workflows.' },
-  { name: 'qwen3:32b', title: 'Qwen 3 32B', family: 'Agents', sizeLabel: '32B', estimatedRamGb: 23, description: 'Large Qwen 3 variant for high-memory agent runs.' },
-  { name: 'llama3-groq-tool-use:8b', title: 'Llama 3 Groq Tool Use 8B', family: 'Agents', sizeLabel: '8B', estimatedRamGb: 6, description: 'Tool-use focused model for function calling.' },
+  // ── Reasoning ───────────────────────────────────────────────────────────────
+  { name: 'magistral', title: 'Magistral 24B', family: 'Reasoning', sizeLabel: '24B', estimatedRamGb: 15, capabilities: ['thinking'], description: 'Mistral specialized reasoning model built for structured step-by-step analysis.' },
+  { name: 'deepseek-r1:8b', title: 'DeepSeek R1 8B', family: 'Reasoning', sizeLabel: '8B', estimatedRamGb: 6, capabilities: ['thinking'], description: 'Compact reasoning model with modest memory requirements.' },
+  { name: 'deepseek-r1:14b', title: 'DeepSeek R1 14B', family: 'Reasoning', sizeLabel: '14B', estimatedRamGb: 10, capabilities: ['thinking'], description: 'Mid-size DeepSeek R1 for analytical and math reasoning.' },
+  { name: 'deepseek-r1:32b', title: 'DeepSeek R1 32B', family: 'Reasoning', sizeLabel: '32B', estimatedRamGb: 22, capabilities: ['thinking'], description: 'High-capacity local reasoning model for tough logic and strategy tasks.' },
+  { name: 'phi4', title: 'Phi 4 14B', family: 'Reasoning', sizeLabel: '14B', estimatedRamGb: 10, capabilities: [], description: 'Microsoft 14B reasoning-oriented model with strong analytical accuracy.' },
 
-  // Coding
-  { name: 'qwen2.5-coder:0.5b', title: 'Qwen Coder 0.5B', family: 'Coding', sizeLabel: '0.5B', estimatedRamGb: 1, description: 'Tiny coding model for lightweight code completion.' },
-  { name: 'qwen2.5-coder:1.5b', title: 'Qwen Coder 1.5B', family: 'Coding', sizeLabel: '1.5B', estimatedRamGb: 2, description: 'Small coding assistant for fast local edits.' },
-  { name: 'qwen2.5-coder:3b', title: 'Qwen Coder 3B', family: 'Coding', sizeLabel: '3B', estimatedRamGb: 3, description: 'Fast coding model for smaller projects.' },
-  { name: 'qwen2.5-coder:7b', title: 'Qwen Coder 7B', family: 'Coding', sizeLabel: '7B', estimatedRamGb: 5, description: 'Strong coding model with modest memory needs.' },
-  { name: 'qwen2.5-coder:14b', title: 'Qwen Coder 14B', family: 'Coding', sizeLabel: '14B', estimatedRamGb: 9, description: 'Coding-focused model for development workflows.' },
-  { name: 'qwen2.5-coder:32b', title: 'Qwen Coder 32B', family: 'Coding', sizeLabel: '32B', estimatedRamGb: 22, description: 'Higher-capacity coding model for high-memory systems.' },
-  { name: 'qwen3-coder:30b', title: 'Qwen3 Coder 30B', family: 'Coding', sizeLabel: '30B', estimatedRamGb: 22, description: 'Agentic coding model from the Qwen3-Coder family.' },
-  { name: 'codellama:7b', title: 'Code Llama 7B', family: 'Coding', sizeLabel: '7B', estimatedRamGb: 5, description: 'Classic code generation and discussion model.' },
-  { name: 'codellama:13b', title: 'Code Llama 13B', family: 'Coding', sizeLabel: '13B', estimatedRamGb: 9, description: 'Larger Code Llama variant for local coding tasks.' },
-  { name: 'codellama:34b', title: 'Code Llama 34B', family: 'Coding', sizeLabel: '34B', estimatedRamGb: 23, description: 'Large Code Llama variant for high-memory systems.' },
-  { name: 'deepseek-coder:1.3b', title: 'DeepSeek Coder 1.3B', family: 'Coding', sizeLabel: '1.3B', estimatedRamGb: 2, description: 'Small code-specialized model.' },
-  { name: 'deepseek-coder:6.7b', title: 'DeepSeek Coder 6.7B', family: 'Coding', sizeLabel: '6.7B', estimatedRamGb: 5, description: 'Capable code model with practical memory use.' },
-  { name: 'deepseek-coder:33b', title: 'DeepSeek Coder 33B', family: 'Coding', sizeLabel: '33B', estimatedRamGb: 23, description: 'Large DeepSeek Coder variant for high-memory systems.' },
-  { name: 'deepseek-coder-v2:16b', title: 'DeepSeek Coder V2 16B', family: 'Coding', sizeLabel: '16B', estimatedRamGb: 12, description: 'MoE code model with strong coding performance.' },
-  { name: 'codegemma:2b', title: 'CodeGemma 2B', family: 'Coding', sizeLabel: '2B', estimatedRamGb: 3, description: 'Lightweight code completion and generation model.' },
-  { name: 'codegemma:7b', title: 'CodeGemma 7B', family: 'Coding', sizeLabel: '7B', estimatedRamGb: 5, description: 'CodeGemma for code generation and instruction following.' },
-  { name: 'codestral:22b', title: 'Codestral 22B', family: 'Coding', sizeLabel: '22B', estimatedRamGb: 15, description: 'Coding model for generation, repair, and reasoning.' },
-  { name: 'starcoder2:3b', title: 'StarCoder2 3B', family: 'Coding', sizeLabel: '3B', estimatedRamGb: 3, description: 'Small code model trained across many languages.' },
-  { name: 'starcoder2:7b', title: 'StarCoder2 7B', family: 'Coding', sizeLabel: '7B', estimatedRamGb: 5, description: 'Mid-size code model for multilingual coding.' },
-  { name: 'starcoder2:15b', title: 'StarCoder2 15B', family: 'Coding', sizeLabel: '15B', estimatedRamGb: 11, description: 'Larger StarCoder2 model for code generation.' },
-  { name: 'codeqwen:7b', title: 'CodeQwen 7B', family: 'Coding', sizeLabel: '7B', estimatedRamGb: 5, description: 'Code-specific Qwen model.' },
-  { name: 'sqlcoder:7b', title: 'SQLCoder 7B', family: 'Coding', sizeLabel: '7B', estimatedRamGb: 5, description: 'Specialized SQL generation model.' },
-  { name: 'sqlcoder:15b', title: 'SQLCoder 15B', family: 'Coding', sizeLabel: '15B', estimatedRamGb: 11, description: 'Larger SQL generation model.' },
-  { name: 'granite-code:8b', title: 'Granite Code 8B', family: 'Coding', sizeLabel: '8B', estimatedRamGb: 6, description: 'IBM Granite code model for code intelligence.' },
-  { name: 'granite-code:20b', title: 'Granite Code 20B', family: 'Coding', sizeLabel: '20B', estimatedRamGb: 14, description: 'Larger Granite code model for high-memory machines.' },
+  // ── General Chat ────────────────────────────────────────────────────────────
+  { name: 'gemma3:12b', title: 'Gemma 3 12B', family: 'General', sizeLabel: '12B', estimatedRamGb: 8, capabilities: ['vision'], description: 'Strong general writing and vision model (no native tool calling).' },
+  { name: 'gemma3:27b', title: 'Gemma 3 27B', family: 'General', sizeLabel: '27B', estimatedRamGb: 18, capabilities: ['vision'], description: 'High-quality general writing and multimodal model for high-memory machines.' },
+  { name: 'llama3.1:8b', title: 'Llama 3.1 8B', family: 'General', sizeLabel: '8B', estimatedRamGb: 6, capabilities: ['tools'], description: 'Broadly compatible everyday 8B chat model (light tool support).' },
+  { name: 'command-r:35b', title: 'Command R 35B', family: 'General', sizeLabel: '35B', estimatedRamGb: 24, capabilities: ['tools'], description: 'Cohere model geared toward RAG, citations, and long document synthesis.' },
 
-  // Reasoning / math
-  { name: 'deepseek-r1:1.5b', title: 'DeepSeek R1 1.5B', family: 'Reasoning', sizeLabel: '1.5B', estimatedRamGb: 2, description: 'Tiny reasoning model for quick local experiments.' },
-  { name: 'deepseek-r1:7b', title: 'DeepSeek R1 7B', family: 'Reasoning', sizeLabel: '7B', estimatedRamGb: 5, description: 'Reasoning model with modest memory needs.' },
-  { name: 'deepseek-r1:14b', title: 'DeepSeek R1 14B', family: 'Reasoning', sizeLabel: '14B', estimatedRamGb: 10, description: 'Mid-size reasoning model.' },
-  { name: 'deepseek-r1:32b', title: 'DeepSeek R1 32B', family: 'Reasoning', sizeLabel: '32B', estimatedRamGb: 23, description: 'Large reasoning model for high-memory machines.' },
-  { name: 'phi4', title: 'Phi 4', family: 'Reasoning', sizeLabel: '14B', estimatedRamGb: 10, description: 'Microsoft reasoning-oriented local model.' },
-  { name: 'wizard-math:7b', title: 'WizardMath 7B', family: 'Reasoning', sizeLabel: '7B', estimatedRamGb: 5, description: 'Math-specialized model for local problem solving.' },
-  { name: 'wizard-math:13b', title: 'WizardMath 13B', family: 'Reasoning', sizeLabel: '13B', estimatedRamGb: 9, description: 'Larger math-specialized model.' },
-  { name: 'mathstral:7b', title: 'Mathstral 7B', family: 'Reasoning', sizeLabel: '7B', estimatedRamGb: 5, description: 'Mistral-family model tuned for math reasoning.' },
+  // ── Small / Fast ────────────────────────────────────────────────────────────
+  { name: 'gemma4:e2b', title: 'Gemma 4 E2B', family: 'Small', sizeLabel: 'E2B', estimatedRamGb: 3, capabilities: ['tools', 'thinking', 'vision'], description: 'Ultra-compact Gemma 4 edge model with tools, thinking, and vision (128K context).' },
+  { name: 'llama3.2:3b', title: 'Llama 3.2 3B', family: 'Small', sizeLabel: '3B', estimatedRamGb: 3, capabilities: ['tools'], description: 'Fast everyday assistant for smaller systems.' },
+  { name: 'gemma3:4b', title: 'Gemma 3 4B', family: 'Small', sizeLabel: '4B', estimatedRamGb: 4, capabilities: ['vision'], description: 'Compact general + vision model with strong speed.' },
+  { name: 'phi4-mini', title: 'Phi 4 Mini', family: 'Small', sizeLabel: '3.8B', estimatedRamGb: 4, capabilities: ['tools'], description: 'Small Microsoft model for responsive local chat and light tools.' },
 ];
 
 export function bytesToGb(bytes = 0) {
@@ -84,13 +67,16 @@ export function stretchModelBudgetGb(memory) {
 }
 
 // Every curated model with a fit classification — nothing is silently hidden.
-// A hard budget cutoff used to drop 27B+ models entirely (and when memory
-// detection failed, the tiny fallback budget hid everything above ~16 GB with
-// no explanation). fit: 'comfortable' | 'stretch' | 'over'.
+// fit: 'comfortable' | 'stretch' | 'over'.
 export function recommendedOllamaModels(memory, installedModels = []) {
   const comfortableGb = localModelBudgetGb(memory);
   const stretchGb = stretchModelBudgetGb(memory);
   const installed = new Set((installedModels || []).map(m => String(m.name || m).replace(/^ollama\//, '')));
+  const familyOrder = ['Agents', 'Coding', 'Reasoning', 'General', 'Small'];
+  const familyRank = (f) => {
+    const idx = familyOrder.indexOf(f);
+    return idx === -1 ? familyOrder.length : idx;
+  };
   return OLLAMA_RECOMMENDATIONS
     .map(model => {
       const fit = model.estimatedRamGb <= comfortableGb ? 'comfortable'
@@ -107,7 +93,7 @@ export function recommendedOllamaModels(memory, installedModels = []) {
       if (a.installed !== b.installed) return a.installed ? 1 : -1;
       const fitRank = { comfortable: 0, stretch: 1, over: 2 };
       if (a.fit !== b.fit) return fitRank[a.fit] - fitRank[b.fit];
-      if (a.family !== b.family) return a.family.localeCompare(b.family);
+      if (a.family !== b.family) return familyRank(a.family) - familyRank(b.family);
       return a.estimatedRamGb - b.estimatedRamGb;
     });
 }
@@ -120,7 +106,7 @@ export function filterRecommendations(recs, { query = '', family = 'All', sort =
   const q = String(query || '').trim().toLowerCase();
   let out = (recs || []).filter(m =>
     (family === 'All' || m.family === family)
-    && (!q || `${m.name} ${m.title} ${m.description}`.toLowerCase().includes(q)));
+    && (!q || `${m.name} ${m.title} ${m.description} ${(m.capabilities || []).join(' ')}`.toLowerCase().includes(q)));
   if (sort === 'size-asc') out = [...out].sort((a, b) => a.estimatedRamGb - b.estimatedRamGb);
   else if (sort === 'size-desc') out = [...out].sort((a, b) => b.estimatedRamGb - a.estimatedRamGb);
   else if (sort === 'name') out = [...out].sort((a, b) => a.name.localeCompare(b.name));

@@ -294,6 +294,97 @@ async function searchViaOllama(query, ollamaUrl, maxResults, signal, fetchFn = f
   }));
 }
 
+function localIsoDate(now = new Date()) {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function unwrapSearchRedirectUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.hostname.endsWith('bing.com') && parsed.pathname.includes('apiclick')) {
+      const target = parsed.searchParams.get('url');
+      if (target && /^https?:\/\//i.test(target)) return target;
+    }
+  } catch { /* return raw url */ }
+  return s;
+}
+
+function extractXmlTag(block, tag) {
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
+  const m = block.match(re);
+  if (!m) return '';
+  return m[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, '$1').trim();
+}
+
+function parseRssItems(xml, maxItems = 5) {
+  const raw = String(xml || '');
+  if (!raw || !/<item[\s>]/i.test(raw)) return [];
+  const items = [];
+  const itemRe = /<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi;
+  let m;
+  while ((m = itemRe.exec(raw)) !== null && items.length < maxItems) {
+    const block = m[1];
+    const title = decodeHtmlEntities(extractXmlTag(block, 'title').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    const link = unwrapSearchRedirectUrl(decodeHtmlEntities(extractXmlTag(block, 'link')));
+    const desc = decodeHtmlEntities(extractXmlTag(block, 'description').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    const pubRaw = extractXmlTag(block, 'pubDate');
+    let published = '';
+    if (pubRaw) {
+      const dt = new Date(pubRaw);
+      if (!Number.isNaN(dt.getTime())) published = dt.toISOString().slice(0, 10);
+    }
+    if (!title || !/^https?:\/\//i.test(link)) continue;
+    items.push({
+      title,
+      url: link,
+      snippet: desc.slice(0, 400),
+      ...(published ? { published } : {}),
+    });
+  }
+  return items;
+}
+
+async function searchViaPublicNewsRss(query, maxResults, signal, fetchFn = fetch) {
+  const fetchRss = async (url) => {
+    try {
+      const res = await fetchFn(url, {
+        headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8', 'User-Agent': USER_AGENT },
+        signal: combineSignal(signal, 8_000),
+      });
+      if (!res?.ok || typeof res.text !== 'function') return [];
+      const xml = await res.text().catch(() => '');
+      return parseRssItems(xml, maxResults);
+    } catch {
+      return [];
+    }
+  };
+
+  // Bing News RSS exposes direct publisher URLs via its `url` param, making
+  // follow-up web_fetch work directly on the article page.
+  const bingItems = await fetchRss(
+    `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss`,
+  );
+  if (bingItems.length >= maxResults) return bingItems.slice(0, maxResults);
+
+  const googleItems = await fetchRss(
+    `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`,
+  );
+  const combined = [...bingItems];
+  const seen = new Set(combined.map(i => i.url));
+  for (const item of googleItems) {
+    if (combined.length >= maxResults) break;
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    combined.push(item);
+  }
+  return combined;
+}
+
 async function searchViaPublicApis(query, maxResults, signal, fetchFn = fetch) {
   const results = [];
   const seenUrls = new Set();
@@ -305,6 +396,7 @@ async function searchViaPublicApis(query, maxResults, signal, fetchFn = fetch) {
       title: String(item.title).trim(),
       url: String(item.url).trim(),
       snippet: String(item.snippet || '').trim().slice(0, 400),
+      ...(item.published ? { published: item.published } : {}),
     });
   };
 
@@ -319,6 +411,9 @@ async function searchViaPublicApis(query, maxResults, signal, fetchFn = fetch) {
     })
     .catch(() => null);
 
+  // Official public news/article RSS feeds (fresh events, guides, releases)
+  const rssTask = searchViaPublicNewsRss(query, maxResults, signal, fetchFn);
+
   // Official Wikipedia MediaWiki Search JSON API
   const wikiTask = fetchFn(
     `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=${maxResults}`,
@@ -327,7 +422,7 @@ async function searchViaPublicApis(query, maxResults, signal, fetchFn = fetch) {
     .then(async (res) => (res.ok ? res.json().catch(() => null) : null))
     .catch(() => null);
 
-  const [ddg, wiki] = await Promise.all([ddgTask, wikiTask]);
+  const [ddg, rss, wiki] = await Promise.all([ddgTask, rssTask, wikiTask]);
 
   if (ddg) {
     if (ddg.Abstract && ddg.AbstractURL) {
@@ -336,6 +431,13 @@ async function searchViaPublicApis(query, maxResults, signal, fetchFn = fetch) {
     for (const r of ddg.Results || []) {
       if (r.FirstURL && r.Text) push({ title: r.Text.split(' - ')[0], url: r.FirstURL, snippet: r.Text });
     }
+  }
+
+  for (const item of rss || []) {
+    push(item);
+  }
+
+  if (ddg) {
     for (const t of ddg.RelatedTopics || []) {
       if (t.FirstURL && t.Text) {
         push({ title: t.Text.split(' - ')[0], url: t.FirstURL, snippet: t.Text });
@@ -384,6 +486,7 @@ module.exports = {
       if (!q) return { error: 'query is required' };
       const limit = Math.min(10, Math.max(1, Number(max_results) || 5));
 
+      const today = localIsoDate();
       const errors = [];
 
       // 1. Dedicated search APIs if configured (Tavily, Brave, SearXNG)
@@ -391,7 +494,9 @@ module.exports = {
       if (tavilyKey) {
         try {
           const results = await searchViaTavily(q, tavilyKey, limit, signal);
-          return results.length ? { provider: 'tavily', results } : { provider: 'tavily', results: [], message: 'No results found.' };
+          return results.length
+            ? { provider: 'tavily', today, results }
+            : { provider: 'tavily', today, results: [], message: 'No results found.' };
         } catch (err) {
           errors.push(err.message);
         }
@@ -401,7 +506,9 @@ module.exports = {
       if (braveKey) {
         try {
           const results = await searchViaBrave(q, braveKey, limit, signal);
-          return results.length ? { provider: 'brave', results } : { provider: 'brave', results: [], message: 'No results found.' };
+          return results.length
+            ? { provider: 'brave', today, results }
+            : { provider: 'brave', today, results: [], message: 'No results found.' };
         } catch (err) {
           errors.push(err.message);
         }
@@ -411,7 +518,9 @@ module.exports = {
       if (searxngUrl) {
         try {
           const results = await searchViaSearxng(q, searxngUrl, limit, signal);
-          return results.length ? { provider: 'searxng', results } : { provider: 'searxng', results: [], message: 'No results found.' };
+          return results.length
+            ? { provider: 'searxng', today, results }
+            : { provider: 'searxng', today, results: [], message: 'No results found.' };
         } catch (err) {
           errors.push(err.message);
         }
@@ -421,20 +530,21 @@ module.exports = {
       try {
         const ollamaResults = await searchViaOllama(q, ollamaUrl, limit, signal);
         if (Array.isArray(ollamaResults) && ollamaResults.length > 0) {
-          return { provider: 'ollama', results: ollamaResults };
+          return { provider: 'ollama', today, results: ollamaResults };
         }
       } catch (err) {
         errors.push(`Ollama: ${err.message}`);
       }
 
-      // 3. Zero-config public JSON APIs (DuckDuckGo Instant Answer + Wikipedia)
+      // 3. Zero-config public APIs (News RSS + DuckDuckGo Instant Answer + Wikipedia)
       try {
         const publicResults = await searchViaPublicApis(q, limit, signal);
         if (publicResults.length > 0) {
           return {
             provider: 'public_api',
+            today,
             results: publicResults,
-            note: 'Results from public knowledge APIs (DuckDuckGo Instant Answer + Wikipedia). Set BRAVE_API_KEY, TAVILY_API_KEY, or SEARXNG_URL for full live web search.',
+            note: 'Results from built-in public search (News RSS + DuckDuckGo + Wikipedia). Use web_fetch on relevant URLs for full details, or configure Brave Search, Tavily, or SearXNG in Settings → Integrations for full web indexing.',
           };
         }
       } catch (err) {
@@ -442,9 +552,9 @@ module.exports = {
       }
 
       if (errors.length > 0) {
-        return { error: `Web search returned no results (${errors.join('; ')}). Set BRAVE_API_KEY, TAVILY_API_KEY, or SEARXNG_URL for full web search.` };
+        return { error: `Web search returned no results (${errors.join('; ')}). Configure Brave Search, Tavily, or SearXNG in Settings → Integrations for full web search.` };
       }
-      return { results: [], message: 'No results found. Try a broader query or use web_fetch with a direct URL.' };
+      return { today, results: [], message: 'No results found. Try a broader query or use web_fetch with a direct URL.' };
     },
   },
 
@@ -483,4 +593,7 @@ module.exports._test = {
   htmlToReadableText,
   safeFetchPage,
   searchViaPublicApis,
+  searchViaPublicNewsRss,
+  parseRssItems,
+  unwrapSearchRedirectUrl,
 };

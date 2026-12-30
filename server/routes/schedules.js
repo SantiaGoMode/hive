@@ -11,15 +11,24 @@ function newId() {
 
 // ── List all ──────────────────────────────────────────────────────────────────
 const parseSchedule = (row) => ({ ...row, tools: JSON.parse(row.tools || '[]') });
+// A run may queue or retry before completing. Read its state and the
+// schedule result in the same snapshot, including after a page reload.
+const scheduleQuery = `
+  SELECT s.*, (
+    SELECT status FROM automation_jobs
+    WHERE kind='schedule' AND source_ref=s.id AND status IN ('queued','running','retry_wait')
+    ORDER BY created_at DESC LIMIT 1
+  ) AS active_status
+  FROM scheduled_runs s`;
 
 router.get('/', (req, res) => {
-  const rows = db.prepare('SELECT * FROM scheduled_runs ORDER BY created_at DESC').all();
+  const rows = db.prepare(`${scheduleQuery} ORDER BY s.created_at DESC`).all();
   res.json(rows.map(parseSchedule));
 });
 
 // ── Get one ───────────────────────────────────────────────────────────────────
 router.get('/:id', (req, res) => {
-  const row = db.prepare('SELECT * FROM scheduled_runs WHERE id = ?').get(req.params.id);
+  const row = db.prepare(`${scheduleQuery} WHERE s.id = ?`).get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Schedule not found' });
   res.json(parseSchedule(row));
 });

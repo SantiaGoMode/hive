@@ -10,7 +10,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildSystemPrompt, DEFAULT_USER_PROMPT } = require('../lib/systemPrompt');
+const { buildSystemPrompt, formatCurrentDate, DEFAULT_USER_PROMPT } = require('../lib/systemPrompt');
 
 describe('buildSystemPrompt — chat mode (WebSocket)', () => {
   it('emits a natural coworker identity anchor with adaptive formatting guidance and no memory when empty', () => {
@@ -122,5 +122,23 @@ describe('buildSystemPrompt — per-agent skills injection', () => {
 
     const none = buildSystemPrompt({ name: 'Nova', system_prompt: 'Go.' }, { mode: 'agent', memory: '' });
     assert.ok(!none.includes('[Skills]'));
+  });
+});
+
+describe('buildSystemPrompt — currentDate awareness', () => {
+  it('formats a local date with weekday and ISO YYYY-MM-DD', () => {
+    const formatted = formatCurrentDate(new Date(2026, 11, 30, 12, 0, 0));
+    assert.match(formatted, /December 30, 2026 \(2026-12-30\)/);
+  });
+
+  it('injects Today\'s date in both chat and agent modes when currentDate is passed', () => {
+    const dateStr = 'Wednesday, December 30, 2026 (2026-12-30)';
+    for (const mode of ['chat', 'agent']) {
+      const out = buildSystemPrompt(
+        { name: 'Nova', system_prompt: 'Help out.' },
+        { mode, currentDate: dateStr },
+      );
+      assert.ok(out.includes(`Today's date is ${dateStr}.`), `${mode}: missing currentDate`);
+    }
   });
 });

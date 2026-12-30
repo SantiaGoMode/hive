@@ -6,7 +6,7 @@ const { getOllamaUrl } = require('./ollamaUrl');
 const mcpManager = require('./mcpClient');
 const activity = require('./activityTracker');
 const providers = require('./providers');
-const { buildSystemPrompt } = require('./systemPrompt');
+const { buildSystemPrompt, formatCurrentDate } = require('./systemPrompt');
 const { runAgentLoop } = require('./agentLoop');
 const { resolveContextBudget } = require('./contextManager');
 
@@ -475,7 +475,12 @@ async function runRoomChatTurn(
 
       const memory = d.readMemory(agent.workspace);
       const shared = d.readShared(null);
-      const identityAndMemory = buildSystemPrompt(agent, { mode: 'chat', agentId: agent.id, memory });
+      const identityAndMemory = buildSystemPrompt(agent, {
+        mode: 'chat',
+        agentId: agent.id,
+        memory,
+        currentDate: formatCurrentDate(),
+      });
       const sharedBlock = shared
         ? `\n\n---\n[Shared blackboard — notes left by other agents]\n${shared}\n---`
         : '';

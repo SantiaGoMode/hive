@@ -5,6 +5,7 @@
 // a proxy downgrading everything to lowest-common-denominator Chat Completions.
 
 const { streamText, jsonSchema } = require('ai');
+const os = require('node:os');
 const { createOpenAI } = require('@ai-sdk/openai');
 const { createAnthropic } = require('@ai-sdk/anthropic');
 const { createGoogleGenerativeAI } = require('@ai-sdk/google');
@@ -199,6 +200,65 @@ function toAiSdkTools(toolDefs) {
   return Object.keys(tools).length ? tools : undefined;
 }
 
+// Conservative upper bound on prompt + tool-schema tokens so we never shrink
+// a turn that needs the full window. ASCII prose and JSON schemas average ~4
+// bytes/token (2.5 leaves wide headroom for code/punctuation); non-ASCII UTF-8
+// bytes count 1:1 to stay safe under byte-fallback BPE tokenizers.
+function conservativePromptTokens(messages, tools) {
+  const raw = JSON.stringify([messages, tools]);
+  const totalBytes = Buffer.byteLength(raw);
+  let nonAsciiBytes = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0x80) {
+      if (code < 0x800) {
+        nonAsciiBytes += 2;
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < raw.length) {
+        const next = raw.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          nonAsciiBytes += 4;
+          i++;
+        } else {
+          nonAsciiBytes += 3;
+        }
+      } else {
+        nonAsciiBytes += 3;
+      }
+    }
+  }
+  const asciiBytes = totalBytes - nonAsciiBytes;
+  return Math.ceil(asciiBytes / 2.5) + nonAsciiBytes;
+}
+
+// A pair of 32K KV caches can push even two 7–8B runners out of unified
+// memory. Keep chat, tool-equipped coworkers, and scheduled turns on the same
+// window when they fit; preserve the full configured window for long prompts
+// and image inputs.
+function ollamaContextSize(options, messages, tools, shortWindow) {
+  const { num_ctx: limit, num_predict: output } = options;
+  if (!shortWindow) return limit;
+  if (!(limit > shortWindow) || !(output > 0) || output >= shortWindow) return limit;
+  if (messages.some(m => typeof m.content !== 'string')) return limit;
+  const overhead = 512 + messages.length * 32;
+  return conservativePromptTokens(messages, tools) + overhead + output <= shortWindow ? shortWindow : limit;
+}
+
+// An idle MLX runner can leave most of a small Mac's unified memory tied up
+// in swapped-out weights. Keep multi-round calls warm, but free it between
+// bursts. On Macs with <= 32 GB unified memory, also keep short turns for local
+// Ollama runners on an 8K window so concurrent models stay resident without
+// unload/reload thrashing. Remote servers own their own memory policy.
+function ollamaMemoryPolicy(modelId, url, platform = process.platform, ram = os.totalmem()) {
+  const mlx = /\bmlx\b/i.test(modelId || '');
+  let local = false;
+  try {
+    local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+  } catch { /* malformed URL — treat as non-local */ }
+  const constrained = platform === 'darwin' && ram <= 32 * 1024 ** 3 && local;
+  if (mlx) return { shortWindow: 16384, keepAlive: constrained ? '30s' : undefined };
+  return constrained ? { shortWindow: 8192 } : {};
+}
+
 // Stream one model round. Async generator yielding normalized events:
 //   { type:'content',  delta }
 //   { type:'thinking', delta, providerMetadata? }
@@ -208,6 +268,11 @@ async function* streamChat(modelString, { messages, tools, options = {}, signal 
   const { provider, modelId } = parseModel(modelString);
   const modelSettings = {};
   if (provider === 'ollama') {
+    const { shortWindow, keepAlive } = ollamaMemoryPolicy(modelId, ollamaBaseUrl());
+    if (shortWindow) {
+      options = { ...options, num_ctx: ollamaContextSize(options, messages || [], tools, shortWindow) };
+    }
+    if (keepAlive) modelSettings.keep_alive = keepAlive;
     if (options.reasoning != null && await ollamaModelCanThink(modelId)) {
       modelSettings.think = !!options.reasoning;
     }
@@ -312,11 +377,11 @@ async function* streamChat(modelString, { messages, tools, options = {}, signal 
 }
 
 // One-shot, tool-free text generation across providers.
-async function generateText(modelString, messages, { signal, temperature, num_ctx, metadata } = {}) {
+async function generateText(modelString, messages, { signal, temperature, num_ctx, metadata, reasoning } = {}) {
   let out = '';
   for await (const part of streamChat(modelString, {
     messages,
-    options: { ...(temperature != null ? { temperature } : {}), ...(num_ctx != null ? { num_ctx } : {}), ...(metadata ? { metadata } : {}) },
+    options: { temperature, num_ctx, metadata, reasoning },
     signal,
   })) {
     if (part.type === 'content') out += part.delta;
@@ -325,6 +390,8 @@ async function generateText(modelString, messages, { signal, temperature, num_ct
 }
 
 module.exports = {
+  ollamaMemoryPolicy,
+  ollamaContextSize,
   parseModel,
   keyFor,
   hasKey,

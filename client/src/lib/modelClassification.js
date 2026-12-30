@@ -2,9 +2,10 @@
 // whether they can drive Hive agents (tool calling + enough capacity for
 // multi-step work). Pure functions so the tiers are unit-testable.
 
-// Families whose base variants advertise tool support but are unreliable at
-// multi-step tool chains (mirrors the server preflight's weak-tool heuristic).
-const WEAK_TOOL_RE = /^llama3(\.|:|-)|^llama-3(\.|:)|^mistral(?!-nemo|-small)/i;
+// Families whose older base variants advertise tool support but are unreliable
+// at multi-step tool chains (mirrors the server preflight's weak-tool heuristic).
+// Specifically excludes Llama 3.3 (70B) and Llama 4, which handle tools reliably.
+const WEAK_TOOL_RE = /^llama3(?:\.[012]\b|:|-)|^llama-3(?:\.[012]\b|:)|^mistral(?!-nemo|-small)/i;
 
 export function parameterSizeB(model) {
   const raw = model?.details?.parameter_size || '';

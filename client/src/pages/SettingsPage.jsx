@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Trash2, RefreshCw, CheckCircle, XCircle, Loader, ChevronRight,
   Sun, Moon, Type, Cpu, Square, Wifi, WifiOff, MemoryStick, Play, Link2, Wrench, Bot,
-  Download, Sliders,
+  Download, Sliders, Search,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button } from '../components/ui/Button';
@@ -655,6 +655,35 @@ export function SettingsPage({ defaultTab = 'general' }) {
               <p className="text-xs text-gray-500 -mt-2">
                 After saving, invite the bot to your server and run <code className="bg-gray-800 px-1 rounded">/hive setup</code>.
               </p>
+            </div>
+
+            <div className="pt-4 border-t border-[var(--hive-border)] flex flex-col gap-4">
+              <div>
+                <h3 className="text-sm font-medium text-gray-200 flex items-center gap-2"><Search size={16} className="text-blue-400" /> Web Search</h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Built-in web search uses public News RSS, DuckDuckGo, and Wikipedia with no key required. Add a Brave Search, Tavily, or self-hosted SearXNG backend for full live web search.
+                </p>
+              </div>
+              <Input
+                label="Brave Search API Key (Optional)"
+                type="password"
+                value={config.brave_api_key || ''}
+                onChange={e => setConfig(c => ({ ...c, brave_api_key: e.target.value }))}
+                placeholder={config.brave_api_key_from_env ? 'Provided by BRAVE_API_KEY' : 'brave.com/search/api'}
+              />
+              <Input
+                label="Tavily API Key (Optional)"
+                type="password"
+                value={config.tavily_api_key || ''}
+                onChange={e => setConfig(c => ({ ...c, tavily_api_key: e.target.value }))}
+                placeholder={config.tavily_api_key_from_env ? 'Provided by TAVILY_API_KEY' : 'app.tavily.com'}
+              />
+              <Input
+                label="SearXNG Base URL (Optional)"
+                value={config.searxng_url || ''}
+                onChange={e => setConfig(c => ({ ...c, searxng_url: e.target.value }))}
+                placeholder="e.g. http://localhost:8888"
+              />
             </div>
 
             <div className="pt-4 border-t border-[var(--hive-border)] flex flex-col gap-4">

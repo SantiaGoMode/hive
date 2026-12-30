@@ -8,6 +8,7 @@ import { AgentSwitcher } from './AgentSwitcher';
 import { CoworkerSidebar } from './CoworkerSidebar';
 import { HiveMark } from './HiveMark';
 import { useThemeStore } from '../../stores/themeStore';
+import { startActivityStream } from '../../stores/activityStore';
 
 function RailLink({ to, icon, label, activeMatch }) {
   const NavIcon = icon;
@@ -49,6 +50,7 @@ function RailLink({ to, icon, label, activeMatch }) {
 }
 
 export function Layout({ children }) {
+  useEffect(startActivityStream, []);
   const location = useLocation();
   const isConversationPage = location.pathname.startsWith('/chat/') || location.pathname.startsWith('/room/');
   const isHomePage = location.pathname === '/';
@@ -61,9 +63,8 @@ export function Layout({ children }) {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Auto-collapse the coworkers sidebar on narrow panes during conversations so
-  // the chat/room canvas and composer always have full breathing room.
-  const defaultRosterOpen = isHomePage || (isConversationPage && !isNarrow);
+  const defaultRosterOpen = !isNarrow && (isHomePage || isConversationPage);
+  const narrowLocation = isNarrow ? location.key : null;
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [rosterOverride, setRosterOverride] = useState(null);
@@ -73,7 +74,7 @@ export function Layout({ children }) {
 
   useEffect(() => {
     setRosterOverride(null);
-  }, [defaultRosterOpen]);
+  }, [defaultRosterOpen, narrowLocation]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -178,11 +179,22 @@ export function Layout({ children }) {
 
       {/* Tier 2: Collapsible Workspace Sidebar (Rooms + Coworkers) */}
       {rosterOpen && (
-        <CoworkerSidebar onCollapse={() => setRosterOverride(false)} />
+        <div className={isNarrow ? 'fixed inset-y-0 left-14 right-0 z-20 flex' : 'contents'}>
+          <CoworkerSidebar onCollapse={() => setRosterOverride(false)} />
+          {isNarrow && (
+            <button
+              type="button"
+              aria-label="Dismiss coworkers sidebar"
+              className="flex-1 bg-black/40"
+              onClick={() => setRosterOverride(false)}
+            />
+          )}
+        </div>
       )}
 
       {/* Main workspace canvas */}
       <main
+        inert={isNarrow && rosterOpen}
         className={cn(
           'flex-1 min-w-0',
           isConversationPage

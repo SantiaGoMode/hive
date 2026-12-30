@@ -4,6 +4,8 @@ import {
   MessageSquare, Wrench, Zap, Hash, Brain, Sparkles, Save,
   SlidersHorizontal, Clock, ArrowRight, RefreshCw, Activity, Trash2,
 } from 'lucide-react';
+import { CHIEF_ID } from '../../lib/chiefOfStaff';
+import { useMemoryDraft } from '../../hooks/useMemoryDraft';
 import { api } from '../../lib/api';
 import { useAgentStore } from '../../stores/agentStore';
 import { useActivityStore } from '../../stores/activityStore';
@@ -35,6 +37,8 @@ function MetricCard({ icon, label, value, sub }) {
 
 export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEditor, onSelectSession }) {
   const { updateAgent, deleteAgent } = useAgentStore();
+  const isChief = agent.id === CHIEF_ID;
+  const enabledTools = isChief ? ['Team coordination', ...agent.tools] : agent.tools;
   const isStreaming = useActivityStore(s => s.statuses[agent.id] === 'streaming');
 
   const [stats, setStats] = useState(null);
@@ -49,9 +53,8 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
   const [avatarColor, setAvatarColor] = useState(agent.avatar_color || '#d97706');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [memory, setMemory] = useState('');
-  const [savedMemory, setSavedMemory] = useState('');
-  const [savingMemory, setSavingMemory] = useState(false);
+  const memory = useMemoryDraft(agent.id);
+  const { load: loadMemory } = memory;
 
   useEffect(() => {
     setName(agent.name || '');
@@ -62,22 +65,19 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
   }, [agent]);
 
   const loadData = useCallback(async () => {
+    loadMemory();
     setLoadingStats(true);
     try {
-      const [st, mem, allModels] = await Promise.all([
+      const [st, allModels] = await Promise.all([
         api.getAgentStats(agent.id).catch(() => null),
-        api.getAgentMemory(agent.id).catch(() => ({ content: '' })),
         api.getAllModels().catch(() => ({})),
       ]);
       setStats(st);
-      const memText = typeof mem === 'string' ? mem : (mem?.content || '');
-      setMemory(memText);
-      setSavedMemory(memText);
       setModels(allModels || {});
     } finally {
       setLoadingStats(false);
     }
-  }, [agent.id]);
+  }, [agent.id, loadMemory]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -108,8 +108,6 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
     model !== (agent.model || '') ||
     avatarColor !== (agent.avatar_color || '#d97706');
 
-  const memoryDirty = memory !== savedMemory;
-
   const handleSaveProfile = async () => {
     if (!name.trim()) {
       toast.error('Coworker name is required');
@@ -131,19 +129,6 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
       toast.error(e.message || 'Could not save profile');
     } finally {
       setSavingProfile(false);
-    }
-  };
-
-  const handleSaveMemory = async () => {
-    setSavingMemory(true);
-    try {
-      await api.updateAgentMemory(agent.id, memory);
-      setSavedMemory(memory);
-      toast.success('Memory saved');
-    } catch (e) {
-      toast.error(e.message || 'Could not save memory');
-    } finally {
-      setSavingMemory(false);
     }
   };
 
@@ -229,14 +214,16 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
               <Button size="sm" variant="secondary" onClick={onOpenEditor}>
                 <SlidersHorizontal size={13} /> Prompt, Tools &amp; Advanced
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-red-400 hover:text-red-300"
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2 size={13} /> Delete coworker
-              </Button>
+              {!isChief && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-red-400 hover:text-red-300"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 size={13} /> Delete coworker
+                </Button>
+              )}
             </div>
             <Button size="sm" onClick={handleSaveProfile} disabled={!profileDirty || savingProfile}>
               <Save size={13} /> {savingProfile ? 'Saving…' : 'Save Profile'}
@@ -277,7 +264,7 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
               icon={Wrench}
               label="Tool Calls"
               value={stats ? stats.total_tool_calls : '—'}
-              sub={`${agent.tools?.length || 0} tool group${agent.tools?.length === 1 ? '' : 's'} active`}
+              sub={`${enabledTools?.length || 0} tool group${enabledTools?.length === 1 ? '' : 's'} active`}
             />
             <MetricCard
               icon={Zap}
@@ -313,9 +300,14 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
             </div>
             <div>
               <p className="text-[11px] text-gray-500 mb-1.5">Enabled Tools</p>
-              {Array.isArray(agent.tools) && agent.tools.length > 0 ? (
+              {isChief && (
+                <p className="text-xs text-gray-400 mb-2">
+                  Team coordination is built into direct chats. Each coworker uses its own model and tools.
+                </p>
+              )}
+              {Array.isArray(enabledTools) && enabledTools.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {agent.tools.map(t => (
+                  {enabledTools.map(t => (
                     <span key={t} className="px-2 py-0.5 text-xs font-mono rounded-md bg-[var(--hive-bg)] border border-[var(--hive-border-strong)] text-gray-300">
                       {t}
                     </span>
@@ -365,13 +357,13 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEd
             <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
               <Brain size={13} /> Persistent Memory (MEMORY.md)
             </h3>
-            <Button size="sm" onClick={handleSaveMemory} disabled={!memoryDirty || savingMemory}>
-              <Save size={12} /> {savingMemory ? 'Saving…' : 'Save Memory'}
+            <Button size="sm" onClick={memory.save} disabled={!memory.dirty || memory.saving}>
+              <Save size={12} /> {memory.saving ? 'Saving…' : 'Save Memory'}
             </Button>
           </div>
           <textarea
-            value={memory}
-            onChange={e => setMemory(e.target.value)}
+            value={memory.text}
+            onChange={e => memory.edit(e.target.value)}
             rows={5}
             placeholder="Durable facts, preferences, and project context this coworker carries across conversations…"
             className="w-full bg-[var(--hive-bg)] border border-[var(--hive-border)] rounded-xl p-3 text-xs font-mono text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[var(--hive-border-strong)] resize-y leading-relaxed"

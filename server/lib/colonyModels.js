@@ -155,7 +155,11 @@ async function proposeModelPlanLLM(recipe, grouped, { cloudEnabled = false, goal
       raw = await prov.generateText(reasoner, [
         { role: 'system', content: sys },
         { role: 'user', content: user },
-      ], { signal: ac.signal, temperature: 0.2, metadata: { source: 'model_planning' } });
+      ], {
+        signal: ac.signal, temperature: 0.2, metadata: { source: 'model_planning' },
+        // A short JSON mapping must fit the planner's existing 30s deadline.
+        ...(!isCloudModel(reasoner) ? { reasoning: false } : {}),
+      });
     } finally {
       clearTimeout(timer);
     }

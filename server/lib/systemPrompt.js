@@ -41,17 +41,41 @@ function personalitySection(agent, userPrompt = '') {
   return `\n\n---\n[Personality & Voice]\n${p}\n---`;
 }
 
+function formatCurrentDate(now = new Date()) {
+  const d = now instanceof Date ? now : new Date(now);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const iso = `${year}-${month}-${day}`;
+  try {
+    const formatted = new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }).format(d);
+    return `${formatted} (${iso})`;
+  } catch {
+    return iso;
+  }
+}
+
 // Build the identity + memory system-prompt scaffold for `agent`.
-//   agent    — parsed agent object ({ name, id, system_prompt, workspace, ... }).
-//   mode     — 'chat' (WebSocket richer anchor) or 'agent' (leaner colony anchor).
-//   agentId  — fallback name/id when agent.name is missing (chat passes the socket's
-//              agentId; agent mode falls back to agent.id like the original code).
-//   memory   — pre-read memory string (call sites already read it via their own
-//              readMemory dependency, so we accept it rather than re-reading here).
-function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' } = {}) {
+//   agent       — parsed agent object ({ name, id, system_prompt, workspace, ... }).
+//   mode        — 'chat' (WebSocket richer anchor) or 'agent' (leaner colony anchor).
+//   agentId     — fallback name/id when agent.name is missing (chat passes the socket's
+//                 agentId; agent mode falls back to agent.id like the original code).
+//   memory      — pre-read memory string (call sites already read it via their own
+//                 readMemory dependency, so we accept it rather than re-reading here).
+//   currentDate — optional formatted date string (from formatCurrentDate()) injected on
+//                 live turns so agents never default to stale training-cutoff years.
+function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '', currentDate = null } = {}) {
   const agentName = agent?.name || agentId || agent?.id;
   const roleClause = agent?.persona_role ? `, ${agent.persona_role}` : '';
   const userPrompt = agent?.system_prompt?.trim() || '';
+  const dateLine = currentDate
+    ? `Today's date is ${currentDate}. Always use this as the current date for "today", "tomorrow", "this week", and time-sensitive web searches.\n`
+    : '';
 
   let identityAnchor;
   let memoryBlock;
@@ -60,6 +84,7 @@ function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' }
     identityAnchor =
       `You are ${agentName}${roleClause}, an AI coworker in Hive.\n` +
       `Stay in character as ${agentName}; do not identify yourself as an underlying model or vendor.\n` +
+      dateLine +
       `Match the user's tone and depth: keep casual or brief messages natural and conversational, ` +
       `and use markdown (headers, lists, bold key terms, code blocks) when it genuinely helps structure multi-part, analytical, or technical replies.\n\n`;
 
@@ -73,7 +98,9 @@ function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' }
   // mode === 'agent'
   identityAnchor =
     `You are ${agentName}${roleClause}, an AI coworker running in Hive.\n` +
-    `Do not identify yourself as any underlying model or company.\n\n`;
+    `Do not identify yourself as any underlying model or company.\n` +
+    dateLine +
+    `\n`;
 
   memoryBlock = memory
     ? `\n\n---\n[Memory from previous sessions]\n${memory}\n---`
@@ -82,4 +109,4 @@ function buildSystemPrompt(agent, { mode = 'chat', agentId = null, memory = '' }
   return identityAnchor + (userPrompt || DEFAULT_USER_PROMPT) + personalitySection(agent, userPrompt) + skillsSection(agent) + memoryBlock;
 }
 
-module.exports = { buildSystemPrompt, DEFAULT_USER_PROMPT };
+module.exports = { buildSystemPrompt, formatCurrentDate, DEFAULT_USER_PROMPT };

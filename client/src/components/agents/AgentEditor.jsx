@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Wand2, Trash2, Save, RefreshCw, Plug, Terminal, RotateCcw, FolderOpen, FileText, ChevronRight, ExternalLink, UserRound } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
@@ -6,6 +6,7 @@ import { Input, Select, Textarea } from '../ui/Input';
 import { ModelSelect } from '../ui/ModelSelect';
 import { toast } from '../../stores/toastStore';
 import { useAgentStore } from '../../stores/agentStore';
+import { useMemoryDraft } from '../../hooks/useMemoryDraft';
 import { api } from '../../lib/api';
 
 import { COWORKER_TEMPLATES as TEMPLATES } from '../../lib/coworkerTemplates';
@@ -79,9 +80,8 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
   const [form, setForm] = useState(AGENT_DEFAULTS);
   const [mcpServers, setMcpServers] = useState([]);
   const [skillOptions, setSkillOptions] = useState([]);
-  const [memory, setMemory] = useState('');
-  const [memorySaving, setMemorySaving] = useState(false);
-  const [memoryLoading, setMemoryLoading] = useState(false);
+  const memory = useMemoryDraft(open ? agent?.id : null);
+  const { load: loadMemory } = memory;
   const [sandboxStatus, setSandboxStatus] = useState(null);
   const [sandboxBusy, setSandboxBusy] = useState(false);
   const [sandboxFiles, setSandboxFiles] = useState([]);
@@ -101,23 +101,11 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
     setCreateMode('manual');
     setTab(0);
     setShowTemplates(false);
-    setMemory('');
   }, [agent, open]);
 
-  const loadMemory = useCallback(async () => {
-    if (!agent?.id) return;
-    setMemoryLoading(true);
-    try {
-      const { content } = await api.getAgentMemory(agent.id);
-      setMemory(content);
-    } catch { setMemory(''); }
-    finally { setMemoryLoading(false); }
-  }, [agent?.id]);
-
-  // Load memory when Memory tab is opened
   useEffect(() => {
-    if (tab === 4 && agent?.id) loadMemory();
-  }, [tab, agent?.id, loadMemory]);
+    if (tab === 4) loadMemory();
+  }, [tab, loadMemory]);
 
   // Load sandbox status when Tools tab is opened
   useEffect(() => {
@@ -264,24 +252,8 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
     }
   };
 
-  const handleMemorySave = async () => {
-    if (!agent?.id) return;
-    setMemorySaving(true);
-    try {
-      await api.updateAgentMemory(agent.id, memory);
-      toast.success('Memory saved');
-    } catch (e) { toast.error(e.message); }
-    finally { setMemorySaving(false); }
-  };
-
-  const handleMemoryClear = async () => {
-    if (!agent?.id) return;
-    if (!window.confirm('Clear all memory for this agent? This cannot be undone.')) return;
-    try {
-      await api.clearAgentMemory(agent.id);
-      setMemory('');
-      toast.success('Memory cleared');
-    } catch (e) { toast.error(e.message); }
+  const handleMemoryClear = () => {
+    if (window.confirm('Clear all memory for this agent? This cannot be undone.')) memory.clear();
   };
 
   const configPreview = JSON.stringify({
@@ -698,9 +670,8 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
               defaultOpen={(form.skills || []).length > 0}
             >
               <p className="text-xs text-gray-500 mb-2">
-                Assigned skills inject their instructions and templates into this coworker&apos;s
-                system prompt — in chat, rooms, and schedules. Manage the catalog on
-                the Skills &amp; MCP page.
+                The coworker sees assigned skills and can load their instructions and templates
+                as needed. Manage the catalog on the Skills &amp; MCP page.
               </p>
               {skillOptions.length === 0 && (
                 <p className="text-xs text-gray-600">No skills in the catalog yet.</p>
@@ -763,17 +734,17 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
                     <p className="text-xs text-gray-500 mt-0.5">Stored in <code className="bg-gray-800 px-1 rounded">workspace/MEMORY.md</code> — injected into every conversation</p>
                   </div>
                   <button
-                    onClick={loadMemory}
-                    disabled={memoryLoading}
+                    onClick={memory.reload}
+                    disabled={memory.loading || memory.saving}
                     className="p-1.5 text-gray-500 hover:text-gray-300 rounded-lg hover:bg-gray-800 transition-colors"
                     title="Reload from disk"
                   >
-                    <RefreshCw size={13} className={memoryLoading ? 'animate-spin' : ''} />
+                    <RefreshCw size={13} className={memory.loading ? 'animate-spin' : ''} />
                   </button>
                 </div>
                 <textarea
-                  value={memory}
-                  onChange={e => setMemory(e.target.value)}
+                  value={memory.text}
+                  onChange={e => memory.edit(e.target.value)}
                   rows={10}
                   placeholder="No memory yet. The agent will write here as it saves information across conversations."
                   className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 font-mono resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -781,17 +752,17 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
                 <div className="flex gap-2 justify-between">
                   <button
                     onClick={handleMemoryClear}
-                    disabled={!memory}
+                    disabled={!memory.text || memory.saving}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Trash2 size={12} /> Clear memory
                   </button>
                   <button
-                    onClick={handleMemorySave}
-                    disabled={memorySaving}
+                    onClick={memory.save}
+                    disabled={memory.saving || !memory.dirty}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors disabled:opacity-50"
                   >
-                    <Save size={12} /> {memorySaving ? 'Saving…' : 'Save memory'}
+                    <Save size={12} /> {memory.saving ? 'Saving…' : 'Save memory'}
                   </button>
                 </div>
               </>

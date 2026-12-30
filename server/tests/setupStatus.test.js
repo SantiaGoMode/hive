@@ -56,7 +56,9 @@ describe('setup routes', () => {
   it('POST /setup/complete flips the flag reported by the lib', async () => {
     clearFlag();
     assert.equal((await getSetupStatus(fakeProbes)).setup_completed, false);
+    await request(app).get('/api/system/setup?summary=1').expect(200, { setup_completed: false });
     await request(app).post('/api/system/setup/complete').expect(200);
+    await request(app).get('/api/system/setup?summary=1').expect(200, { setup_completed: true });
     assert.equal((await getSetupStatus(fakeProbes)).setup_completed, true);
   });
 });

@@ -3,11 +3,22 @@
 const { logSwallowed } = require('./logSwallowed');
 const { readMemory, MAX_SUB_ROUNDS } = require('./tools/shared');
 const { getToolDefinitions, executeTool } = require('./tools/registry');
-const { buildSystemPrompt } = require('./systemPrompt');
+const { buildSystemPrompt, formatCurrentDate } = require('./systemPrompt');
 const { runAgentLoop } = require('./agentLoop');
+const activity = require('./activityTracker');
 
 async function runAgentOnce(targetAgent, userMessages, ollamaUrl, depth, ws = null, hivePath = null, toolsOverride = null, maxRounds = MAX_SUB_ROUNDS, signal = null, colonyContext = null) {
   const agentName = targetAgent.name || targetAgent.id;
+  const jobId = targetAgent.jobId || null;
+  const jobMeta = jobId ? { jobId, subAgentId: targetAgent.id } : {};
+  let lastPhaseKey = null;
+  const setJobPhase = (phase, currentTool = null) => {
+    if (!jobId) return;
+    const key = `${phase}:${currentTool || ''}`;
+    if (key === lastPhaseKey) return;
+    lastPhaseKey = key;
+    activity.updateJob(jobId, { phase, currentTool });
+  };
   const modelOptions = {
     ...(targetAgent.temperature != null ? { temperature: targetAgent.temperature } : {}),
     ...(targetAgent.max_tokens != null ? { num_predict: targetAgent.max_tokens } : {}),
@@ -15,12 +26,6 @@ async function runAgentOnce(targetAgent, userMessages, ollamaUrl, depth, ws = nu
   };
 
   const memory = readMemory(targetAgent.workspace);
-  const systemContent = buildSystemPrompt(targetAgent, {
-    mode: 'agent',
-    agentId: targetAgent.id,
-    memory,
-  });
-
   // toolsOverride (non-empty array) lets callers (pipeline steps, schedules) supply
   // a specific tool list that takes precedence over the agent's own configuration.
   let effectiveTools = (toolsOverride?.length > 0) ? toolsOverride : (targetAgent.tools || []);
@@ -29,6 +34,17 @@ async function runAgentOnce(targetAgent, userMessages, ollamaUrl, depth, ws = nu
   }
   const targetTools = effectiveTools.length > 0 ? getToolDefinitions(effectiveTools) : [];
 
+  const baseSystemContent = buildSystemPrompt(targetAgent, {
+    mode: 'agent',
+    agentId: targetAgent.id,
+    memory,
+    currentDate: formatCurrentDate(),
+  });
+  const webGuidance = effectiveTools.includes('web_search')
+    ? '\n\nFor current events, venues, prices, or live data, call web_search using the current year/date, and call web_fetch on the most relevant result URLs when snippets do not contain the specific details you need.'
+    : '';
+  const systemContent = baseSystemContent + webGuidance;
+
   const permissionTools = (colonyContext && colonyContext.permissionTools) || new Set();
   if (colonyContext && !colonyContext.permissionTools) colonyContext.permissionTools = permissionTools;
 
@@ -36,7 +52,7 @@ async function runAgentOnce(targetAgent, userMessages, ollamaUrl, depth, ws = nu
     ...modelOptions,
     ...(colonyContext?.reasoningByAgentId?.has?.(targetAgent.id)
       ? { reasoning: colonyContext.reasoningByAgentId.get(targetAgent.id) }
-      : (targetAgent.reasoning ? { reasoning: true } : {})),
+      : (targetAgent.reasoning != null ? { reasoning: Boolean(targetAgent.reasoning) } : {})),
     metadata: {
       agent_id: targetAgent.id,
       agent_name: agentName,
@@ -67,36 +83,54 @@ async function runAgentOnce(targetAgent, userMessages, ollamaUrl, depth, ws = nu
       executeTool: (toolName, args, { allowedToolNames, signal: toolSignal }) =>
         executeTool(toolName, args, targetAgent.id, ollamaUrl, depth + 1, targetAgent.workspace, hivePath, ws, maxRounds, toolSignal, colonyContext, allowedToolNames),
       onContent: (delta) => {
+        setJobPhase('writing', null);
         if (ws && ws.readyState === ws.OPEN) {
-          ws.send(JSON.stringify({ type: 'token', subAgent: agentName, delta, kind: 'content' }));
+          ws.send(JSON.stringify({ type: 'token', subAgent: agentName, ...jobMeta, delta, kind: 'content' }));
         }
       },
       onThinking: (delta) => {
+        setJobPhase('thinking', null);
         if (ws && ws.readyState === ws.OPEN) {
-          ws.send(JSON.stringify({ type: 'token', subAgent: agentName, delta, kind: 'thinking' }));
+          ws.send(JSON.stringify({ type: 'token', subAgent: agentName, ...jobMeta, delta, kind: 'thinking' }));
         }
       },
       onRoundThinking: (thinking) => {
         if (ws && ws.readyState === ws.OPEN) {
-          ws.send(JSON.stringify({ type: 'thinking', subAgent: agentName, content: thinking }));
+          ws.send(JSON.stringify({ type: 'thinking', subAgent: agentName, ...jobMeta, content: thinking }));
         }
         if (typeof colonyContext?.onThinking === 'function') {
           try { colonyContext.onThinking(thinking); } catch (e) { logSwallowed('agentRunner:onThinking', e); }
         }
       },
       onToolCall: (tc, args) => {
+        setJobPhase('tool', tc.function?.name || null);
         if (ws && ws.readyState === ws.OPEN) {
-          ws.send(JSON.stringify({ type: 'sub_tool_call', subAgent: agentName, name: tc.function?.name, args }));
+          ws.send(JSON.stringify({
+            type: 'sub_tool_call',
+            ...(tc.id ? { id: tc.id } : {}),
+            subAgent: agentName,
+            ...jobMeta,
+            name: tc.function?.name,
+            args,
+          }));
         }
       },
       onToolResult: (tc, result) => {
+        setJobPhase('thinking', null);
         if (ws && ws.readyState === ws.OPEN) {
-          ws.send(JSON.stringify({ type: 'sub_tool_result', subAgent: agentName, name: tc.function?.name, result }));
+          ws.send(JSON.stringify({
+            type: 'sub_tool_result',
+            ...(tc.id ? { id: tc.id } : {}),
+            subAgent: agentName,
+            ...jobMeta,
+            name: tc.function?.name,
+            result,
+          }));
         }
       },
       onPermissionRequired: (toolName, message) => {
         if (ws && ws.readyState === ws.OPEN) {
-          ws.send(JSON.stringify({ type: 'permission_required', subAgent: agentName, name: toolName, message }));
+          ws.send(JSON.stringify({ type: 'permission_required', subAgent: agentName, ...jobMeta, name: toolName, message }));
         }
       },
       onStats: (totalStats, roundStats) => {

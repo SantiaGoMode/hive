@@ -146,3 +146,22 @@ describe('Schedules API', () => {
     db.prepare('DELETE FROM colony_teams WHERE id=?').run(teamId);
   });
 });
+
+it('reports active work on both schedule reads until the durable job finishes', async () => {
+  const { body: { id } } = await request(app).post('/api/schedules').send(validBody()).expect(201);
+  created.push(id);
+  db.prepare(`INSERT INTO automation_jobs (id,kind,source,source_ref,idempotency_key,status)
+    VALUES ('test-run','schedule','schedule',?,'test-run','queued')`).run(id);
+  try {
+    for (const status of ['queued', 'running', 'retry_wait', 'dead_letter', 'succeeded']) {
+      db.prepare("UPDATE automation_jobs SET status=? WHERE id='test-run'").run(status);
+      const expected = ['dead_letter', 'succeeded'].includes(status) ? null : status;
+      const list = await request(app).get('/api/schedules').expect(200);
+      const detail = await request(app).get('/api/schedules/' + id).expect(200);
+      assert.equal(list.body.find(row => row.id === id).active_status, expected);
+      assert.equal(detail.body.active_status, expected);
+    }
+  } finally {
+    db.prepare("DELETE FROM automation_jobs WHERE id='test-run'").run();
+  }
+});

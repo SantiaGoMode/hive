@@ -12,6 +12,7 @@
 //   PORT                          HTTP port (default 3001)
 //   HIVE_HOME                     data dir (default ~/.hive)
 //   HIVE_DB_PATH                  sqlite path (default <HIVE_HOME>/hive.db) — read in db.js at load
+//   HIVE_IMPORT_LEGACY            opt in to legacy import for a new custom database (1)
 //   HIVE_ALLOWED_ORIGINS          extra allowed CORS/WS origins (comma-separated)
 //   HIVE_AUTH_TOKEN               API auth token (else the hive_auth_token setting)
 //   HIVE_MUTATION_RATE_LIMIT      mutating-request cap per window (default 120)
@@ -25,6 +26,7 @@
 //   LLM_GATEWAY_URL / LLM_GATEWAY_KEY   LiteLLM gateway — resolved in providers/index.js gatewayConfig()
 // Secrets (env wins over DB setting; resolved in secrets.js / providers):
 //   ANTHROPIC_API_KEY · OPENAI_API_KEY · GEMINI_API_KEY · NGROK_AUTHTOKEN
+//   BRAVE_API_KEY · TAVILY_API_KEY · SEARXNG_URL — built-in web_search backends (lib/tools/webTools)
 //   DISCORD_BOT_TOKEN — Discord bridge bot token (lib/discord)
 // MCP server env references can point at any env var, for example BRAVE_API_KEY
 // when the Brave Search MCP preset is configured with env:BRAVE_API_KEY.

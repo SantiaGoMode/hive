@@ -12,14 +12,26 @@ import { AgentAvatar } from '../agents/AgentAvatar';
 import { AgentEditor } from '../agents/AgentEditor';
 import { HireCoworkerModal } from '../agents/HireCoworkerModal';
 import { RoomEditorModal } from '../rooms/RoomEditorModal';
+import { CHIEF_ID, CHIEF_PLACEHOLDER, formatJobPhase } from '../../lib/chiefOfStaff';
+import { useChiefChat } from '../../hooks/useChiefChat';
+import { HiveMark } from './HiveMark';
 import { cn } from '../../lib/utils';
 
 export function CoworkerSidebar({ onCollapse }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { agents, loading, fetchAgents } = useAgentStore();
+  const { chief, opening, openChief } = useChiefChat();
+  const coworkers = agents.filter(a => a.id !== CHIEF_ID);
   const { rooms, fetchRooms } = useRoomStore();
   const statuses = useActivityStore(s => s.statuses);
+  const jobs = useActivityStore(s => s.jobs);
+  const activeJobs = Object.values(jobs || {});
+  const chiefJobs = activeJobs.filter(j => j.parentId === CHIEF_ID);
+  const jobByAgentId = new Map();
+  for (const job of activeJobs) {
+    if (job.agentId && !jobByAgentId.has(job.agentId)) jobByAgentId.set(job.agentId, job);
+  }
 
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState({});
@@ -71,15 +83,23 @@ export function CoworkerSidebar({ onCollapse }) {
     }
   }, [activeAgentId, agents, sessionsByAgent, loadSessions]);
 
-  // Refresh a coworker's thread list whenever ChatPage saves/updates a session.
+  // A save reaches every tab. Only refetch visible lists, and invalidate a
+  // collapsed list so it loads fresh the next time it is opened.
   useEffect(() => {
     const onSaved = (e) => {
       const id = e?.detail?.agentId;
-      if (id) loadSessions(id);
+      if (!id) return;
+      if (expanded[id]) loadSessions(id);
+      else setSessionsByAgent(prev => {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
     };
     window.addEventListener('hive:session-saved', onSaved);
     return () => window.removeEventListener('hive:session-saved', onSaved);
-  }, [loadSessions]);
+  }, [expanded, loadSessions]);
 
   const toggleExpand = (agentId, e) => {
     e.stopPropagation();
@@ -90,6 +110,43 @@ export function CoworkerSidebar({ onCollapse }) {
     }
   };
 
+  const renderThreads = agent => {
+    const threads = sessionsByAgent[agent.id] || [];
+    const threadsLoading = !!loadingSessions[agent.id];
+    const isActive = activeAgentId === agent.id;
+    return (
+      <div className="ml-4 pl-2.5 mt-0.5 mb-1.5 border-l border-[var(--hive-border)] space-y-0.5">
+        {threadsLoading ? (
+          <p className="text-[11px] text-gray-500 px-2 py-1">Loading threads…</p>
+        ) : threads.length === 0 ? (
+          <p className="text-[11px] text-gray-500 px-2 py-1">No chats yet</p>
+        ) : (
+          threads.slice(0, 6).map(sess => {
+            const title = sess.title || sess.preview || sess.id.slice(0, 8);
+            const isCurrentThread = isActive && activeSessionId === sess.id;
+            return (
+              <button
+                key={sess.id}
+                type="button"
+                onClick={() => navigate(`/chat/${agent.id}`, { state: { sessionId: sess.id } })}
+                title={title}
+                className={cn(
+                  'w-full flex items-center gap-1.5 px-2 py-1 rounded-md text-left text-xs transition-colors',
+                  isCurrentThread
+                    ? 'bg-[var(--hive-surface-hover)] text-gray-100 font-medium'
+                    : 'text-gray-400 hover:text-gray-200 hover:bg-[var(--hive-surface)]',
+                )}
+              >
+                <MessageSquare size={11} className="text-gray-600 flex-shrink-0" />
+                <span className="truncate">{title}</span>
+              </button>
+            );
+          })
+        )}
+      </div>
+    );
+  };
+
   const q = query.trim().toLowerCase();
   const filteredRooms = rooms.filter(r =>
     !q ||
@@ -97,7 +154,7 @@ export function CoworkerSidebar({ onCollapse }) {
     r.topic?.toLowerCase().includes(q) ||
     (r.members || []).some(m => m.name.toLowerCase().includes(q)),
   );
-  const filteredAgents = agents.filter(a =>
+  const filteredAgents = coworkers.filter(a =>
     !q ||
     a.name.toLowerCase().includes(q) ||
     a.persona_role?.toLowerCase().includes(q) ||
@@ -162,6 +219,88 @@ export function CoworkerSidebar({ onCollapse }) {
 
       {/* Scrollable Rooms + Coworkers list */}
       <div className="flex-1 overflow-y-auto px-2 py-1 space-y-4">
+        <div>
+          <div className={cn(
+            'flex items-center gap-1.5 px-1.5 py-2 rounded-lg',
+            activeAgentId === CHIEF_ID ? 'bg-[var(--hive-surface-hover)]' : 'hover:bg-[var(--hive-surface)]',
+          )}>
+            <button
+              type="button"
+              aria-label="Toggle Chief of Staff threads"
+              aria-expanded={!!expanded[CHIEF_ID]}
+              onClick={e => toggleExpand(CHIEF_ID, e)}
+              className="p-0.5 text-gray-500 hover:text-gray-200"
+            >
+              {expanded[CHIEF_ID] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </button>
+            <button
+              type="button"
+              className="flex items-center gap-2 flex-1 min-w-0 text-left"
+              disabled={opening}
+              onClick={() => { if (activeAgentId !== CHIEF_ID || activeSessionId) openChief(); }}
+            >
+              <HiveMark size={26} title="" />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-semibold text-gray-100 truncate">{chief?.name || CHIEF_PLACEHOLDER.name}</span>
+                <span className={cn(
+                  'block text-[11px] truncate',
+                  chiefJobs.length > 0 ? 'text-amber-300' : 'text-gray-500',
+                )}>
+                  {opening
+                    ? 'Opening…'
+                    : chiefJobs.length > 1
+                      ? `${chiefJobs.length} agents working…`
+                      : chiefJobs.length === 1
+                        ? `${chiefJobs[0].name} working…`
+                        : statuses[CHIEF_ID] === 'streaming'
+                          ? 'Working…'
+                          : 'Coordinate your team'}
+                </span>
+              </span>
+            </button>
+            {chief && (
+              <button
+                type="button"
+                aria-label="New chat with Chief of Staff"
+                onClick={() => navigate('/chat/' + CHIEF_ID, { state: { newChat: Date.now() } })}
+                className="p-1 text-gray-500 hover:text-gray-200"
+              >
+                <Plus size={13} />
+              </button>
+            )}
+          </div>
+          {chiefJobs.length > 0 && (
+            <div
+              aria-label="Active Chief of Staff workers"
+              className="ml-3 pl-2.5 mt-1 mb-1 border-l border-amber-500/35 space-y-1"
+            >
+              {chiefJobs.map(job => (
+                <button
+                  key={job.jobId}
+                  type="button"
+                  onClick={() => openChief()}
+                  title={job.task ? `${job.name}: ${job.task}` : job.name}
+                  className="w-full text-left px-2 py-1 rounded-md bg-[var(--hive-surface)]/80 hover:bg-[var(--hive-surface-hover)] transition-colors"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                    <span className="text-[11px] font-medium text-gray-200 truncate">{job.name}</span>
+                    <span className="text-[10px] text-amber-300/90 ml-auto shrink-0">
+                      {formatJobPhase(job.phase, job.currentTool)}
+                    </span>
+                  </div>
+                  {job.task && (
+                    <p className="text-[10.5px] text-gray-500 truncate mt-0.5 pl-3">
+                      {job.task}
+                    </p>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+          {expanded[CHIEF_ID] && renderThreads(chief || CHIEF_PLACEHOLDER)}
+        </div>
+
         {/* Rooms (Group Chats) */}
         <div>
           <div className="flex items-center justify-between px-2 py-1">
@@ -237,7 +376,7 @@ export function CoworkerSidebar({ onCollapse }) {
             <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
               Coworkers
             </span>
-            <span className="text-[10px] font-mono text-gray-600">{agents.length}</span>
+            <span className="text-[10px] font-mono text-gray-600">{coworkers.length}</span>
           </div>
 
           {loading && agents.length === 0 ? (
@@ -245,9 +384,9 @@ export function CoworkerSidebar({ onCollapse }) {
           ) : filteredAgents.length === 0 ? (
             <div className="px-3 py-4 text-center">
               <p className="text-xs text-gray-500">
-                {agents.length === 0 ? 'No coworkers yet' : 'No matching coworkers'}
+                {coworkers.length === 0 ? 'No coworkers yet' : 'No matching coworkers'}
               </p>
-              {agents.length === 0 && (
+              {coworkers.length === 0 && (
                 <button
                   type="button"
                   onClick={() => setEditorOpen(true)}
@@ -262,9 +401,8 @@ export function CoworkerSidebar({ onCollapse }) {
               {filteredAgents.map(agent => {
                 const isActive = activeAgentId === agent.id;
                 const isStreaming = statuses[agent.id] === 'streaming';
+                const activeJob = jobByAgentId.get(agent.id) || null;
                 const isExpanded = !!expanded[agent.id];
-                const threads = sessionsByAgent[agent.id] || [];
-                const threadsLoading = !!loadingSessions[agent.id];
 
                 return (
                   <div key={agent.id}>
@@ -312,7 +450,15 @@ export function CoworkerSidebar({ onCollapse }) {
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-[13px] font-medium truncate leading-tight">{agent.name}</p>
-                          {agent.persona_role && (
+                          {activeJob ? (
+                            <p
+                              title={activeJob.task}
+                              className="text-[11px] text-amber-300/90 truncate leading-tight mt-0.5"
+                            >
+                              {formatJobPhase(activeJob.phase, activeJob.currentTool)}
+                              {activeJob.task ? ` · ${activeJob.task}` : ''}
+                            </p>
+                          ) : agent.persona_role && (
                             <p className="text-[11px] text-gray-500 truncate leading-tight mt-0.5">
                               {agent.persona_role}
                             </p>
@@ -334,38 +480,7 @@ export function CoworkerSidebar({ onCollapse }) {
                       </button>
                     </div>
 
-                    {/* Recent threads */}
-                    {isExpanded && (
-                      <div className="ml-4 pl-2.5 mt-0.5 mb-1.5 border-l border-[var(--hive-border)] space-y-0.5">
-                        {threadsLoading ? (
-                          <p className="text-[11px] text-gray-500 px-2 py-1">Loading threads…</p>
-                        ) : threads.length === 0 ? (
-                          <p className="text-[11px] text-gray-500 px-2 py-1">No chats yet</p>
-                        ) : (
-                          threads.slice(0, 6).map(sess => {
-                            const title = sess.title || sess.preview || sess.id.slice(0, 8);
-                            const isCurrentThread = isActive && activeSessionId === sess.id;
-                            return (
-                              <button
-                                key={sess.id}
-                                type="button"
-                                onClick={() => navigate(`/chat/${agent.id}`, { state: { sessionId: sess.id } })}
-                                title={title}
-                                className={cn(
-                                  'w-full flex items-center gap-1.5 px-2 py-1 rounded-md text-left text-xs transition-colors',
-                                  isCurrentThread
-                                    ? 'bg-[var(--hive-surface-hover)] text-gray-100 font-medium'
-                                    : 'text-gray-400 hover:text-gray-200 hover:bg-[var(--hive-surface)]',
-                                )}
-                              >
-                                <MessageSquare size={11} className="text-gray-600 flex-shrink-0" />
-                                <span className="truncate">{title}</span>
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    )}
+                    {isExpanded && renderThreads(agent)}
                   </div>
                 );
               })}

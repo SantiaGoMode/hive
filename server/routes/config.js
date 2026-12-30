@@ -11,11 +11,17 @@ const DASH_DIR = path.join(os.homedir(), '.hive');
 
 // Secret settings are never returned in cleartext. The UI shows the mask and
 // only sends a new value when the user actually edits the field.
-const SECRET_KEYS = ['anthropic_api_key', 'openai_api_key', 'gemini_api_key', 'ngrok_authtoken', 'hive_auth_token', 'discord_bot_token'];
+const SECRET_KEYS = [
+  'anthropic_api_key', 'openai_api_key', 'gemini_api_key',
+  'brave_api_key', 'tavily_api_key',
+  'ngrok_authtoken', 'hive_auth_token', 'discord_bot_token',
+];
 const SECRET_ENV = {
   anthropic_api_key: ['ANTHROPIC_API_KEY'],
   openai_api_key: ['OPENAI_API_KEY'],
   gemini_api_key: ['GEMINI_API_KEY'],
+  brave_api_key: ['BRAVE_API_KEY'],
+  tavily_api_key: ['TAVILY_API_KEY'],
   ngrok_authtoken: ['NGROK_AUTHTOKEN'],
   hive_auth_token: ['HIVE_AUTH_TOKEN'],
   discord_bot_token: ['DISCORD_BOT_TOKEN'],
@@ -52,7 +58,7 @@ function clearStoredSecrets() {
 }
 
 function writeConfig(body = {}) {
-  const allowed = ['ollama_url', 'theme', 'accent_color', 'font_size', 'ngrok_authtoken', 'ngrok_domain', 'ngrok_enabled', 'webhook_public_url', 'hive_allowed_origins', 'discord_health_repo', ...SECRET_KEYS];
+  const allowed = ['ollama_url', 'searxng_url', 'theme', 'accent_color', 'font_size', 'ngrok_authtoken', 'ngrok_domain', 'ngrok_enabled', 'webhook_public_url', 'hive_allowed_origins', 'discord_health_repo', ...SECRET_KEYS];
   const stmt = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
   let changed = false;
   for (const key of allowed) {

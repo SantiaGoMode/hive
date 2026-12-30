@@ -106,10 +106,12 @@ async function runAgentLoop({
   enableCompaction = true,
   gracefulWrapUp = false,
   nudgeOnEmpty = false,
+  emptyNudgePrompt = null,
   enableLoopBreakers = true,
   grindingHaltThreshold = 6,
   maxToolResultChars = DEFAULT_TOOL_RESULT_MAX_CHARS,
   permissionTools = null,
+  canRunInParallel = null,
   streamChat = providers.streamChat,
   executeTool,
   onContent = null,
@@ -373,13 +375,17 @@ async function runAgentLoop({
       }
       if (!finalAnswerNudged) {
         finalAnswerNudged = true;
+        // Remove the empty assistant placeholder from transcript so the saved
+        // chat history never records an empty turn or internal nudge message.
+        if (transcript[transcript.length - 1] === assistantMsg) {
+          transcript.pop();
+        }
         const nudge = {
           role: 'user',
-          content: 'You produced no output. Write your FINAL ANSWER now as plain text — summarize what you did, the concrete deliverable, and your handoff. Do not call any tools.',
+          content: emptyNudgePrompt || 'You produced no output. Write your FINAL ANSWER now as plain text — summarize what you did, the concrete deliverable, and your handoff. Do not call any tools.',
           timestamp: Date.now(),
         };
         messages.push(nudge);
-        transcript.push(nudge);
         continue;
       }
       return {
@@ -396,9 +402,7 @@ async function runAgentLoop({
 
     onRoundPartial?.();
 
-    for (const tc of acc.tool_calls) {
-      if (signal?.aborted) throw makeAbortError(abortMessage);
-
+    const parsedCalls = acc.tool_calls.map((tc) => {
       const toolName = tc.function?.name;
       const rawArgs = tc.function?.arguments ?? {};
       let args;
@@ -418,7 +422,26 @@ async function runAgentLoop({
       } else {
         args = rawArgs;
       }
+      return { tc, toolName, args, parseError };
+    });
 
+    // Partition contiguous parallelizable tool calls into concurrent batches
+    // while keeping non-parallel tools as sequential barriers.
+    const batches = [];
+    for (const item of parsedCalls) {
+      const parallelizable = !item.parseError
+        && typeof canRunInParallel === 'function'
+        && Boolean(canRunInParallel(item.toolName, item.args));
+      const prev = batches[batches.length - 1];
+      if (parallelizable && prev && prev.parallel) {
+        prev.items.push(item);
+      } else {
+        batches.push({ parallel: parallelizable, items: [item] });
+      }
+    }
+
+    const prepareCall = (item) => {
+      const { tc, toolName, args, parseError } = item;
       const callKey = `${toolName}|${stableStringify(args)}`;
       if (callKey === lastCallKey) {
         consecutiveRepeats++;
@@ -429,51 +452,57 @@ async function runAgentLoop({
 
       onToolCall?.(tc, args);
 
-      let result;
+      let blockedResult = null;
       if (parseError) {
-        result = { error: parseError };
+        blockedResult = { error: parseError };
       } else if (enableLoopBreakers && consecutiveRepeats >= 3) {
-        result = {
+        blockedResult = {
           error: `Duplicate call detected: "${toolName}" has been called with identical arguments ${consecutiveRepeats} times in a row. The previous call likely succeeded (check the prior result). Stop retrying this operation and move on to the next task.`,
         };
       } else if (enableLoopBreakers && resultCache.get(callKey)?.sameCount >= 2) {
-        result = {
+        blockedResult = {
           error: `HALTED: "${toolName}" has returned the IDENTICAL result 3 times for these exact arguments this turn. You already have this information — stop gathering and produce your answer or do your role's actual work now.`,
           halted: true,
         };
       } else if (enableLoopBreakers && failedCalls.get(callKey) >= 2) {
-        result = {
+        blockedResult = {
           error: `HALTED: "${toolName}" already failed ${failedCalls.get(callKey)} times with these exact arguments and was not retried. Retrying will not change the outcome. Use a different approach (different tool, different path/arguments) or report the blocker.`,
           halted: true,
         };
       } else if (enableLoopBreakers && permSet.has(toolName)) {
-        result = {
+        blockedResult = {
           error: `HALTED: "${toolName}" already failed with a permissions/auth error and was not retried. The required access is still not enabled. Report what the user needs to enable and proceed without this tool.`,
           permission_required: true,
           halted: true,
         };
-      } else {
-        result = await executeTool(toolName, args, { allowedToolNames, signal, toolCall: tc });
-        if (enableLoopBreakers) {
-          const failure = failureText(result);
-          if (failure) failedCalls.set(callKey, (failedCalls.get(callKey) || 0) + 1);
-          try {
-            const json = JSON.stringify(result);
-            const prev = resultCache.get(callKey);
-            resultCache.set(callKey, prev && prev.json === json
-              ? { json, sameCount: prev.sameCount + 1 }
-              : { json, sameCount: 0 });
-          } catch { /* unserializable result — skip loop bookkeeping */ }
-          if (isPermissionError(result)) {
-            permSet.add(toolName);
-            result = { error: permissionGuidance(toolName, failure), permission_required: true, tool: toolName, original_error: failure };
-            onPermissionRequired?.(toolName, failure);
-          }
+      }
+      return { item, callKey, blockedResult };
+    };
+
+    const finalizeExecuted = (prep, rawResult) => {
+      let result = rawResult;
+      const { toolName } = prep.item;
+      if (enableLoopBreakers) {
+        const failure = failureText(result);
+        if (failure) failedCalls.set(prep.callKey, (failedCalls.get(prep.callKey) || 0) + 1);
+        try {
+          const json = JSON.stringify(result);
+          const prev = resultCache.get(prep.callKey);
+          resultCache.set(prep.callKey, prev && prev.json === json
+            ? { json, sameCount: prev.sameCount + 1 }
+            : { json, sameCount: 0 });
+        } catch { /* unserializable result — skip loop bookkeeping */ }
+        if (isPermissionError(result)) {
+          permSet.add(toolName);
+          result = { error: permissionGuidance(toolName, failure), permission_required: true, tool: toolName, original_error: failure };
+          onPermissionRequired?.(toolName, failure);
         }
       }
+      onToolResult?.(prep.item.tc, result);
+      return result;
+    };
 
-      onToolResult?.(tc, result);
-
+    const recordToolMessage = (tc, toolName, result) => {
       const boundedContent = truncateToolResult(result, maxToolResultChars);
       const toolMsg = {
         role: 'tool',
@@ -498,6 +527,60 @@ async function runAgentLoop({
             rounds: roundsRun,
             halted: true,
           };
+        }
+      }
+      return null;
+    };
+
+    for (const batch of batches) {
+      if (signal?.aborted) throw makeAbortError(abortMessage);
+
+      if (batch.parallel && batch.items.length > 1) {
+        // Announce all parallel calls first so live UI shows all workers spinning up at once.
+        const prepared = batch.items.map(prepareCall);
+        const settled = await Promise.allSettled(prepared.map(async (prep) => {
+          if (prep.blockedResult !== null) {
+            onToolResult?.(prep.item.tc, prep.blockedResult);
+            return prep.blockedResult;
+          }
+          const rawResult = await executeTool(prep.item.toolName, prep.item.args, {
+            allowedToolNames,
+            signal,
+            toolCall: prep.item.tc,
+          });
+          return finalizeExecuted(prep, rawResult);
+        }));
+
+        const abortRejection = settled.find(s => s.status === 'rejected' && (s.reason?.name === 'AbortError' || signal?.aborted));
+        if (abortRejection) throw abortRejection.reason;
+        if (signal?.aborted) throw makeAbortError(abortMessage);
+        const otherRejection = settled.find(s => s.status === 'rejected');
+        if (otherRejection) throw otherRejection.reason;
+
+        // Commit tool messages in original tool_calls order.
+        for (let idx = 0; idx < prepared.length; idx++) {
+          const { tc, toolName } = prepared[idx].item;
+          const halted = recordToolMessage(tc, toolName, settled[idx].value);
+          if (halted) return halted;
+        }
+      } else {
+        for (const item of batch.items) {
+          if (signal?.aborted) throw makeAbortError(abortMessage);
+          const prep = prepareCall(item);
+          let result;
+          if (prep.blockedResult !== null) {
+            result = prep.blockedResult;
+            onToolResult?.(item.tc, result);
+          } else {
+            const rawResult = await executeTool(item.toolName, item.args, {
+              allowedToolNames,
+              signal,
+              toolCall: item.tc,
+            });
+            result = finalizeExecuted(prep, rawResult);
+          }
+          const halted = recordToolMessage(item.tc, item.toolName, result);
+          if (halted) return halted;
         }
       }
     }

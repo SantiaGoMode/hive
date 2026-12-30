@@ -6,12 +6,22 @@
 const TTL_MS = 10 * 60 * 1000;
 const ERROR_TTL_MS = 5 * 1000;
 const PROBE_TIMEOUT_MS = 3000;
-const cache = new Map(); // `${ollamaUrl}|${model}` → { at, ttl, caps: string[] | null }
+const cache = new Map(); // URL + model → in-flight promise or resolved capabilities
 
 async function getCapabilities(model, ollamaUrl) {
   const key = `${ollamaUrl || ''}|${model || ''}`;
   const hit = cache.get(key);
+  if (hit?.pending) return hit.pending;
   if (hit && Date.now() - hit.at < hit.ttl) return hit.caps;
+  const pending = probeCapabilities(model, ollamaUrl).then(({ caps, ttl }) => {
+    cache.set(key, { at: Date.now(), ttl, caps });
+    return caps;
+  });
+  cache.set(key, { pending });
+  return pending;
+}
+
+async function probeCapabilities(model, ollamaUrl) {
   let caps = null; // null = unknown (old Ollama / probe failed) — treat as permissive
   let ok = false;
   try {
@@ -22,13 +32,12 @@ async function getCapabilities(model, ollamaUrl) {
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     if (res.ok) {
-      ok = true;
       const info = await res.json();
       caps = Array.isArray(info.capabilities) ? info.capabilities : null;
+      ok = true;
     }
   } catch { /* Ollama down or slow — leave unknown with short retry TTL */ }
-  cache.set(key, { at: Date.now(), ttl: ok ? TTL_MS : ERROR_TTL_MS, caps });
-  return caps;
+  return { caps, ttl: ok ? TTL_MS : ERROR_TTL_MS };
 }
 
 // true / false, or null when unknown (callers should treat null as capable so

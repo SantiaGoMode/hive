@@ -57,3 +57,32 @@ describe('Skills API', () => {
     assert.ok(Array.isArray(res.body.tools));
   });
 });
+
+it('keeps coworker and staff assignments usable across HTTP and admin skill renames', async () => {
+  const { update_skill } = require('../lib/tools/adminTools');
+  const { load_skill } = require('../lib/tools/skillTools');
+  const name = 'Test ticket lookup';
+  const { body } = await request(app).post('/api/skills')
+    .send({ name, instructions: 'Read the code.', templates: [{ title: 'Ticket', content: 'abc' }] }).expect(201);
+  const skills = JSON.stringify(['Other', name]);
+  db.prepare("INSERT INTO agents (id,name,skills) VALUES ('a','Avery',?)").run(skills);
+  db.prepare("INSERT INTO staff_profiles (id,recipe_id,role_key,display_name,skills) VALUES ('p','custom','writer','Writer',?)").run(skills);
+  const check = expected => {
+    for (const table of ['agents', 'staff_profiles']) {
+      const row = db.prepare(`SELECT skills FROM ${table} WHERE id IN ('a','p')`).get();
+      assert.deepEqual(JSON.parse(row.skills), ['Other', expected]);
+    }
+  };
+  await request(app).put('/api/skills/' + body.id).send({ name: 'Lookup v2' }).expect(200);
+  check('Lookup v2');
+  assert.equal((await update_skill.handler({ name: 'Lookup v2', new_name: 'Lookup v3' })).success, true);
+  check('Lookup v3');
+  const loaded = await load_skill.handler({ name: 'Lookup v3' });
+  assert.match(loaded.body, /Read the code/);
+  assert.match(loaded.body, /abc/);
+  const other = await request(app).post('/api/skills').send({ name: 'Already taken' }).expect(201);
+  await request(app).put('/api/skills/' + body.id).send({ name: other.body.name }).expect(409);
+  check('Lookup v3');
+  await request(app).delete('/api/skills/' + body.id).expect(200);
+  check('Lookup v3'); // deletion keeps the plain-text assignment
+});

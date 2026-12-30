@@ -1,65 +1,85 @@
 import { create } from 'zustand';
-import { fetchAuthenticated } from '../lib/api';
+import { ACTIVITY_WS_URL, buildWebSocketProtocols } from '../lib/api';
 
-// Connects to /api/agents/activity SSE and maintains a map of
-// { [agentId]: 'streaming' | 'idle' }.
-//
-// The connection is lazy — opened on first subscription, not at module import
-// — and carries the auth token; an import-time unauthenticated EventSource
-// would 401 and retry every 3s forever when auth is enabled.
+// Activity includes room and delegated work. Only direct chats can be resumed.
 export const useActivityStore = create(() => ({
-  statuses: {},  // { agentId: 'streaming' }
+  statuses: {},
+  chats: {},
+  jobs: {},
 }));
 
-let controller = null;
-let started = false;
-
-function applyFrame(data) {
+export function applyActivityFrame(data) {
   try {
-    const { agentId, status } = JSON.parse(data);
+    const payload = typeof data === 'string' ? JSON.parse(data) : data;
+    if (!payload || typeof payload !== 'object') return;
+
+    if (payload.type === 'session_saved') {
+      window.dispatchEvent(new CustomEvent('hive:session-saved', { detail: payload }));
+      return;
+    }
+
+    if (payload.type === 'activity_snapshot') {
+      const nextStatuses = {};
+      for (const id of payload.active || []) {
+        if (id) nextStatuses[id] = 'streaming';
+      }
+      const nextJobs = {};
+      for (const job of payload.jobs || []) {
+        if (job?.jobId) nextJobs[job.jobId] = job;
+      }
+      useActivityStore.setState({ statuses: nextStatuses, jobs: nextJobs, chats: payload.chats || {} });
+      return;
+    }
+
+    if (payload.type === 'job_start' || payload.type === 'job_update') {
+      if (!payload.job?.jobId) return;
+      useActivityStore.setState(state => ({
+        jobs: { ...state.jobs, [payload.job.jobId]: payload.job },
+      }));
+      return;
+    }
+
+    if (payload.type === 'job_end') {
+      if (!payload.jobId) return;
+      useActivityStore.setState(state => {
+        if (!(payload.jobId in state.jobs)) return state;
+        const nextJobs = { ...state.jobs };
+        delete nextJobs[payload.jobId];
+        return { jobs: nextJobs };
+      });
+      return;
+    }
+
+    const { agentId, status } = payload;
+    if (!agentId) return;
     useActivityStore.setState(state => {
       const next = { ...state.statuses };
       if (status === 'streaming') next[agentId] = 'streaming';
       else delete next[agentId];
-      return { statuses: next };
+      const chats = { ...state.chats };
+      if (payload.chatSessionId) chats[agentId] = payload.chatSessionId;
+      else delete chats[agentId];
+      return { statuses: next, chats };
     });
   } catch { /* ignore malformed frames */ }
 }
 
-async function connect() {
-  if (controller) return;
-  controller = new AbortController();
-  try {
-    const response = await fetchAuthenticated('/api/agents/activity', { signal: controller.signal });
-    if (!response.ok || !response.body) throw new Error(`Activity stream failed (${response.status})`);
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let pending = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      pending += decoder.decode(value, { stream: true });
-      const frames = pending.split('\n\n');
-      pending = frames.pop() || '';
-      for (const frame of frames) {
-        const data = frame.split('\n').find(line => line.startsWith('data: '))?.slice(6);
-        if (data) applyFrame(data);
-      }
-    }
-  } catch {
-    // Reconnect below unless this connection was intentionally replaced.
-  } finally {
-    controller = null;
-    if (started) setTimeout(connect, 3000);
-  }
-}
+// A permanent HTTP/1 stream in each tab exhausts Chrome's per-origin HTTP
+// connection pool. Upgraded sockets leave those slots free for API requests.
+export function startActivityStream() {
+  let socket;
+  let retry;
 
-// Open the stream the first time any component subscribes to the store.
-const originalSubscribe = useActivityStore.subscribe;
-useActivityStore.subscribe = (...args) => {
-  if (!started) {
-    started = true;
-    connect();
+  function connect() {
+    socket = new WebSocket(ACTIVITY_WS_URL, buildWebSocketProtocols());
+    socket.onmessage = event => applyActivityFrame(event.data);
+    socket.onclose = () => { retry = setTimeout(connect, 3000); };
   }
-  return originalSubscribe(...args);
-};
+
+  connect();
+  return () => {
+    clearTimeout(retry);
+    socket.onclose = socket.onmessage = null;
+    socket.close();
+  };
+}

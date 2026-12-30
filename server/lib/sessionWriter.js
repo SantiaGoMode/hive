@@ -2,6 +2,7 @@ const fs   = require('fs');
 const path = require('path');
 const db   = require('../db');
 const { readAgent } = require('./agentParser');
+const activity = require('./activityTracker');
 
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -106,6 +107,7 @@ function saveSession(agentId, sessionId, messages = []) {
   });
 
   tx();
+  activity.sessionSaved(agentId, cleanId);
 }
 
 function newSessionId() {

@@ -8,10 +8,12 @@ const mcpManager = require('./mcpClient');
 const activity = require('./activityTracker');
 const providers = require('./providers');
 const { hasValidAuth, isAllowedOrigin, rejectSocket } = require('./auth');
-const { buildSystemPrompt } = require('./systemPrompt');
+const { buildSystemPrompt, formatCurrentDate } = require('./systemPrompt');
 const { runAgentLoop } = require('./agentLoop');
 const { resolveContextBudget } = require('./contextManager');
+const { createChiefTurn } = require('./chiefOfStaff');
 const { runRoomChatTurn } = require('./rooms');
+const chatRuns = require('./chatRuns');
 
 const MAX_TOOL_ROUNDS = 25;
 
@@ -133,12 +135,18 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
   if (agent?.skills?.length && !enabledGroups.includes('skills')) {
     enabledGroups.push('skills');
   }
-  const tools = getToolDefinitions(enabledGroups);
+  const chief = createChiefTurn(agent, { ollamaUrl, ws, runWorker: deps.runWorker });
+  const tools = [...getToolDefinitions(enabledGroups), ...(chief?.definitions || [])];
 
   const memory = readMemory(agent?.workspace);
   const shared = readShared(null);
 
-  const identityAndMemory = buildSystemPrompt(agent, { mode: 'chat', agentId, memory });
+  const identityAndMemory = buildSystemPrompt(agent, {
+    mode: 'chat',
+    agentId,
+    memory,
+    currentDate: formatCurrentDate(),
+  });
   const sharedBlock = shared
     ? `\n\n---\n[Shared blackboard — notes left by other agents]\n${shared}\n---`
     : '';
@@ -146,7 +154,7 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
 
   // Concise high-level tool guidance (MCP tools are already provided as structured
   // function schemas — no duplicate Markdown tool catalog in the system prompt).
-  const toolLines = [];
+  const toolLines = chief ? [chief.guidance] : [];
   if (enabledGroups.includes('web_search')) {
     toolLines.push(
       `For current events, recent facts, or live data, call web_search — do not guess from memory. Use web_fetch when a URL is known.`,
@@ -172,7 +180,7 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
   const ctrl = new AbortController();
   ws._abortCtrl = ctrl;
 
-  activity.setActive(agentId);
+  activity.setActive(agentId, activeSessionId);
   try {
     const outcome = await runAgentLoop({
       model,
@@ -184,12 +192,20 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
       contextBudget: resolvedCtx,
       enableCompaction: true,
       gracefulWrapUp: true,
-      nudgeOnEmpty: false,
+      nudgeOnEmpty: Boolean(chief),
+      emptyNudgePrompt: chief
+        ? 'Review the team tool results above and write your final combined answer to the user now. If any assignment failed, explain honestly what happened or retry with corrected arguments.'
+        : null,
       enableLoopBreakers: true,
       grindingHaltThreshold: Infinity,
+      canRunInParallel: chief?.canRunInParallel || null,
       streamChat,
-      executeTool: (toolName, toolArgs, { allowedToolNames, signal }) =>
-        executeTool(toolName, toolArgs, agentId, ollamaUrl, 0, agent?.workspace, null, ws, undefined, signal, null, allowedToolNames),
+      executeTool: (toolName, toolArgs, { allowedToolNames, signal, toolCall }) => {
+        if (chief?.handles(toolName) && allowedToolNames.has(toolName)) {
+          return chief.execute(toolName, toolArgs, signal, toolCall);
+        }
+        return executeTool(toolName, toolArgs, agentId, ollamaUrl, 0, agent?.workspace, null, ws, undefined, signal, null, allowedToolNames);
+      },
       onContent: (delta) => {
         if (ws.readyState === ws.OPEN) {
           ws.send(JSON.stringify({ type: 'chunk', content: delta }));
@@ -290,7 +306,7 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
     }
   } finally {
     ws._abortCtrl = null;
-    activity.setIdle(agentId);
+    activity.setIdle(agentId, activeSessionId);
   }
 }
 
@@ -303,7 +319,7 @@ function createWebSocketServer(server, authOptions = {}) {
   });
 
   server.on('upgrade', (req, socket, head) => {
-    if (req.url.startsWith('/ws/chat') || req.url.startsWith('/ws/room')) {
+    if (req.url === '/ws/activity' || req.url.startsWith('/ws/chat') || req.url.startsWith('/ws/room')) {
       if (!isAllowedOrigin(req.headers.origin, authOptions)) {
         return rejectSocket(socket, 403, 'Origin is not allowed');
       }
@@ -320,6 +336,10 @@ function createWebSocketServer(server, authOptions = {}) {
 
   wss.on('connection', (ws, req) => {
     const url     = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/ws/activity') {
+      activity.subscribeSocket(ws);
+      return;
+    }
     const isRoom  = url.pathname.startsWith('/ws/room/');
     const targetId = url.pathname.split('/').pop();
 
@@ -328,7 +348,17 @@ function createWebSocketServer(server, authOptions = {}) {
       try { payload = JSON.parse(data); } catch { return; }
 
       if (payload.type === 'stop') {
-        if (ws._abortCtrl) { ws._abortCtrl.abort(); ws._abortCtrl = null; }
+        if (isRoom) {
+          if (ws._abortCtrl) { ws._abortCtrl.abort(); ws._abortCtrl = null; }
+        } else {
+          chatRuns.stopRun(targetId);
+          if (ws._abortCtrl) { ws._abortCtrl.abort(); ws._abortCtrl = null; }
+        }
+        return;
+      }
+
+      if (!isRoom && payload.type === 'attach') {
+        chatRuns.attachSubscriber(targetId, ws, payload.sessionId || null);
         return;
       }
 
@@ -347,7 +377,7 @@ function createWebSocketServer(server, authOptions = {}) {
       }
 
       if (!isRoom && payload.type === 'chat') {
-        if (ws._abortCtrl) {
+        if (chatRuns.hasActiveRun(targetId)) {
           ws.send(JSON.stringify({ type: 'error', message: 'A response is already in progress. Stop it before sending another message.' }));
           return;
         }
@@ -357,14 +387,29 @@ function createWebSocketServer(server, authOptions = {}) {
           ws.send(JSON.stringify({ type: 'error', message: 'No model configured for this agent' }));
           return;
         }
-        await runChatLoop(ws, targetId, payload.messages, model, payload.sessionId || null, {}, {
-          ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
+        const activeSessionId = payload.sessionId || newSessionId();
+        const run = chatRuns.startRun({
+          agentId: targetId,
+          sessionId: activeSessionId,
+          model,
+          clientMessages: payload.messages,
+          ws,
+          execute: (channel) => runChatLoop(channel, targetId, payload.messages, model, activeSessionId, {}, {
+            ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
+          }),
         });
+        await run.promise;
       }
     });
 
     ws.on('close', () => {
-      if (ws._abortCtrl) { ws._abortCtrl.abort(); ws._abortCtrl = null; }
+      if (isRoom) {
+        if (ws._abortCtrl) { ws._abortCtrl.abort(); ws._abortCtrl = null; }
+      } else {
+        // Navigating away or dropping a tab must not kill an in-flight turn;
+        // detach this viewer so the agent & parallel coworkers finish cleanly.
+        chatRuns.detachSubscriber(targetId, ws);
+      }
     });
   });
 

@@ -30,11 +30,21 @@ async function fetchJson(url, headers) {
 
 // ── Per-provider live listers + filters ───────────────────────────────────────
 
-async function listOllama() {
+const pendingLists = new Map();
+
+function listOllama() {
+  const url = ollamaBaseUrl();
+  if (!pendingLists.has(url)) {
+    pendingLists.set(url, fetchOllamaModels(url).finally(() => pendingLists.delete(url)));
+  }
+  return pendingLists.get(url);
+}
+
+async function fetchOllamaModels(url) {
   try {
-    const data = await fetchJson(`${ollamaBaseUrl()}/api/tags`);
+    const data = await fetchJson(`${url}/api/tags`);
     const entries = (data.models || []).map(m => entry('ollama', m.name, 'live'));
-    const annotated = await annotateToolSupport(entries, ollamaBaseUrl());
+    const annotated = await annotateToolSupport(entries, url);
     return annotated.filter(e => e.chat !== false);
   } catch {
     return []; // Ollama simply not running; no fallback list to invent.

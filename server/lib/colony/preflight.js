@@ -287,11 +287,11 @@ async function runModelPreflightAndCheckout(ctx) {
   // Soft warning for models known to describe tool calls in text instead of
   // invoking them properly. The text parser in agentTools.js will compensate,
   // but results may be less reliable than with a tool-native model.
-  const weakToolModels = /^llama3(\.|:)|^llama-3(\.|:)|^mistral(?!-nemo|-small)/i;
+  const weakToolModels = /^llama3(?:\.[012]\b|:|-)|^llama-3(?:\.[012]\b|:)|^mistral(?!-nemo|-small)/i;
   if (weakToolModels.test(stripProviderPrefix(row.model))) {
     addEntry({
       kind: 'preflight',
-      message: `⚠ ${stripProviderPrefix(row.model)} has limited multi-step tool-calling reliability. Colony will attempt a text-based tool call fallback, but for best results use qwen2.5, qwen3, or mistral-nemo.`,
+      message: `⚠ ${stripProviderPrefix(row.model)} has limited multi-step tool-calling reliability. Colony will attempt a text-based tool call fallback, but for best results use gemma4, gpt-oss, qwen3, devstral, mistral-small3.2, or llama3.3.`,
     });
   }
 

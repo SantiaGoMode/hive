@@ -7,6 +7,8 @@ const {
   htmlToReadableText,
   safeFetchPage,
   searchViaPublicApis,
+  parseRssItems,
+  unwrapSearchRedirectUrl,
 } = webTools._test;
 
 describe('webTools — SSRF protection', () => {
@@ -107,5 +109,47 @@ describe('webTools — HTML extraction, safeFetchPage & public API search', () =
     assert.equal(results[2].title, 'V8 (JavaScript engine)');
     assert.equal(results[2].snippet, 'Open-source JavaScript engine');
     assert.ok(!results.some(r => r.url.includes('duckduckgo.com/c/')));
+  });
+
+  it('parses News RSS feeds, unwraps Bing publisher URLs, and ranks fresh articles before Wikipedia', async () => {
+    const bingXml = `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>
+      <item>
+        <title><![CDATA[Best New Year's Eve 2026 Parties in NYC]]></title>
+        <link>https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fwww.timeout.com%2Fnewyork%2Fnye-2026</link>
+        <description><![CDATA[Rooftop lounges and live music venues across Manhattan &amp; Brooklyn.]]></description>
+        <pubDate>Mon, 28 Dec 2026 14:00:00 GMT</pubDate>
+      </item>
+    </channel></rss>`;
+
+    assert.equal(
+      unwrapSearchRedirectUrl('https://www.bing.com/news/apiclick.aspx?url=https%3A%2F%2Fexample.com%2Fguide'),
+      'https://example.com/guide',
+    );
+    const parsed = parseRssItems(bingXml, 5);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].url, 'https://www.timeout.com/newyork/nye-2026');
+    assert.equal(parsed[0].published, '2026-12-28');
+
+    const fakeFetch = async (url) => {
+      if (url.includes('api.duckduckgo.com')) {
+        return { status: 200, ok: true, json: async () => ({}) };
+      }
+      if (url.includes('bing.com/news/search')) {
+        return { status: 200, ok: true, text: async () => bingXml };
+      }
+      if (url.includes('news.google.com')) {
+        return { status: 200, ok: true, text: async () => '<rss><channel></channel></rss>' };
+      }
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ query: { search: [{ title: 'Times Square', snippet: 'Neighborhood in Midtown' }] } }),
+      };
+    };
+
+    const results = await searchViaPublicApis('New Years Eve venues NYC 2026', 5, null, fakeFetch);
+    assert.equal(results[0].url, 'https://www.timeout.com/newyork/nye-2026');
+    assert.equal(results[0].published, '2026-12-28');
+    assert.equal(results[1].title, 'Times Square');
   });
 });

@@ -2,11 +2,12 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Plus, Search, MessageSquare, Clock, Upload, Download, ChevronRight, ChevronDown,
   Zap, RefreshCw, Wifi, WifiOff, Server, CalendarDays, Bot, AlertTriangle,
-  CheckCircle, XCircle, Square, Loader2, Settings, Gauge, Send, Hash, UserPlus,
+  CheckCircle, XCircle, Square, Loader2, Settings, Gauge, Send, Hash, UserPlus, Users,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAgentStore } from '../stores/agentStore';
 import { useRoomStore } from '../stores/roomStore';
+import { useActivityStore } from '../stores/activityStore';
 import { AgentCard } from '../components/agents/AgentCard';
 import { AgentAvatar } from '../components/agents/AgentAvatar';
 import { AgentEditor } from '../components/agents/AgentEditor';
@@ -22,6 +23,8 @@ import { readSSEStream } from '../lib/streamParser';
 import { hasAnyModelOption } from '../lib/modelLabels';
 import { pickStarterModel } from '../lib/starterAgent';
 import { useCreateStarterAgent } from '../components/agents/useCreateStarterAgent';
+import { CHIEF_ID, CHIEF_PLACEHOLDER, chiefModels, formatJobPhase } from '../lib/chiefOfStaff';
+import { useChiefChat } from '../hooks/useChiefChat';
 import { HiveMark } from '../components/ui/HiveMark';
 
 const STARTER_MODELS = [
@@ -456,8 +459,16 @@ function SessionSearchResults({ results, agents, onSelect }) {
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const { agents, loading, error, fetchAgents, deleteAgent } = useAgentStore();
+  const { agents: roster, loading, error, fetchAgents, deleteAgent } = useAgentStore();
+  const agents = useMemo(() => roster.filter(a => a.id !== CHIEF_ID), [roster]);
+  const { chief, opening, openChief } = useChiefChat();
+  const [chosenModel, setChosenModel] = useState('');
   const { rooms, fetchRooms } = useRoomStore();
+  const jobs = useActivityStore(s => s.jobs);
+  const chiefJobs = useMemo(
+    () => Object.values(jobs || {}).filter(j => j.parentId === CHIEF_ID),
+    [jobs],
+  );
   const [editingAgent, setEditingAgent] = useState(null);
   const [customModel, setCustomModel] = useState('');
   const [editorOpen, setEditorOpen] = useState(false);
@@ -482,10 +493,12 @@ export function Dashboard() {
     api.getAllModels().then(setModels).catch(() => setModels({}));
   }, [fetchAgents, fetchRooms]);
 
-  // Pick a sensible default target (coworker or room) for the prompt-first composer
-  const quickAgents = useMemo(() => {
-    return [...agents].sort((a, b) => (b.last_active || 0) - (a.last_active || 0));
-  }, [agents]);
+  const options = useMemo(() => chiefModels(models), [models]);
+  const chiefModel = chosenModel || options[0]?.id;
+  const quickAgents = useMemo(() => [
+    chief || { ...CHIEF_PLACEHOLDER, model: chiefModel },
+    ...[...agents].sort((a, b) => (b.last_active || '').localeCompare(a.last_active || '')),
+  ], [chief, chiefModel, agents]);
 
   const activeTarget = useMemo(() => {
     if (selectedTarget?.type === 'room') {
@@ -496,15 +509,22 @@ export function Dashboard() {
       const a = quickAgents.find(x => x.id === selectedTarget.id);
       if (a) return { type: 'agent', item: a };
     }
-    const defaultAgent = quickAgents.find(a => a.model) || quickAgents[0];
-    if (defaultAgent) return { type: 'agent', item: defaultAgent };
-    if (rooms[0]) return { type: 'room', item: rooms[0] };
-    return null;
+    return { type: 'agent', item: quickAgents[0] };
   }, [quickAgents, rooms, selectedTarget]);
 
-  const handleHeroSubmit = useCallback(() => {
+  const targetingChief = activeTarget.type === 'agent' && activeTarget.item.id === CHIEF_ID;
+
+  const handleHeroSubmit = () => {
     const prompt = heroPrompt.trim();
-    if (!prompt || !activeTarget) return;
+    if (!prompt || opening) return;
+    if (activeTarget.type === 'agent' && useActivityStore.getState().chats[activeTarget.item.id]) {
+      toast.error('Wait for the current response to finish or stop it before sending another message.');
+      return;
+    }
+    if (targetingChief) {
+      if (activeTarget.item.model) openChief(prompt, activeTarget.item.model);
+      return;
+    }
     if (activeTarget.type === 'room') {
       const hasModelMember = (activeTarget.item.members || []).some(m => m.model);
       if (!hasModelMember) {
@@ -521,7 +541,7 @@ export function Dashboard() {
     }
     setHeroPrompt('');
     navigate(`/chat/${activeTarget.item.id}`, { state: { initialPrompt: prompt } });
-  }, [heroPrompt, activeTarget, navigate]);
+  };
 
   const handleEdit = (agent) => { setEditingAgent(agent); setCustomModel(''); setEditorOpen(true); };
   const handleCreate = (model = '') => {
@@ -582,7 +602,7 @@ export function Dashboard() {
     (Array.isArray(a.skills) && a.skills.some(s => String(s).toLowerCase().includes(q))),
   );
 
-  const showOnboarding = !onboardingDismissed && models !== null && !hasAnyModelOption(models) && agents.length === 0 && !loading;
+  const showOnboarding = !onboardingDismissed && models !== null && !hasAnyModelOption(models) && roster.length === 0 && !loading;
   const starterModel = !loading && agents.length === 0 ? pickStarterModel(models) : null;
 
   if (showOnboarding) {
@@ -610,133 +630,197 @@ export function Dashboard() {
             </h1>
           </div>
 
-          {activeTarget ? (
-            <>
-              {/* Quick coworker & room selector pills */}
-              <div className="flex flex-wrap justify-center gap-1.5 max-w-2xl">
-                {quickAgents.slice(0, 5).map(a => {
-                  const isSelected = activeTarget.type === 'agent' && activeTarget.item.id === a.id;
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() => setSelectedTarget({ type: 'agent', id: a.id })}
-                      className={cn(
-                        'inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full text-xs border transition-colors',
-                        isSelected
-                          ? 'bg-[var(--hive-surface-hover)] border-[var(--accent)] text-gray-100 font-medium'
-                          : 'bg-[var(--hive-surface)] border-[var(--hive-border)] text-gray-400 hover:text-gray-200 hover:border-[var(--hive-border-strong)]',
-                      )}
-                    >
-                      <AgentAvatar name={a.name} color={a.avatar_color} size={20} />
-                      <span className="truncate max-w-[140px]">{a.name}</span>
-                    </button>
-                  );
-                })}
-                {rooms.slice(0, 3).map(r => {
-                  const isSelected = activeTarget.type === 'room' && activeTarget.item.id === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => setSelectedTarget({ type: 'room', id: r.id })}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors',
-                        isSelected
-                          ? 'bg-[var(--hive-surface-hover)] border-[var(--accent)] text-gray-100 font-medium'
-                          : 'bg-[var(--hive-surface)] border-[var(--hive-border)] text-gray-400 hover:text-gray-200 hover:border-[var(--hive-border-strong)]',
-                      )}
-                    >
-                      <Hash size={12} className="text-[var(--accent)] flex-shrink-0" />
-                      <span className="truncate max-w-[120px]">{r.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+          {targetingChief && (
+            <p className="text-sm text-gray-400 text-center -mt-2">
+              Your chief of staff can assign work, bring in specialists, and combine their findings.
+            </p>
+          )}
+          {/* Quick coworker & room selector pills */}
+          <div className="flex flex-wrap justify-center gap-1.5 max-w-2xl">
+            {quickAgents.slice(0, 5).map(a => {
+              const isSelected = activeTarget.type === 'agent' && activeTarget.item.id === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-label={a.name}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedTarget({ type: 'agent', id: a.id })}
+                  className={cn(
+                    'inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full text-xs border transition-colors',
+                    isSelected
+                      ? 'bg-[var(--hive-surface-hover)] border-[var(--accent)] text-gray-100 font-medium'
+                      : 'bg-[var(--hive-surface)] border-[var(--hive-border)] text-gray-400 hover:text-gray-200 hover:border-[var(--hive-border-strong)]',
+                  )}
+                >
+                  {a.id === CHIEF_ID ? <HiveMark size={20} title="" /> : <AgentAvatar name={a.name} color={a.avatar_color} size={20} />}
+                  <span className="truncate max-w-[140px]">{a.name}</span>
+                </button>
+              );
+            })}
+            {rooms.slice(0, 3).map(r => {
+              const isSelected = activeTarget.type === 'room' && activeTarget.item.id === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  aria-label={'#' + r.name}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedTarget({ type: 'room', id: r.id })}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors',
+                    isSelected
+                      ? 'bg-[var(--hive-surface-hover)] border-[var(--accent)] text-gray-100 font-medium'
+                      : 'bg-[var(--hive-surface)] border-[var(--hive-border)] text-gray-400 hover:text-gray-200 hover:border-[var(--hive-border-strong)]',
+                  )}
+                >
+                  <Hash size={12} className="text-[var(--accent)] flex-shrink-0" />
+                  <span className="truncate max-w-[120px]">{r.name}</span>
+                </button>
+              );
+            })}
+          </div>
 
-              {/* Floating unified prompt-first composer */}
-              <div className="hive-composer rounded-2xl w-full">
-                <textarea
-                  value={heroPrompt}
-                  onChange={e => setHeroPrompt(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      handleHeroSubmit();
-                    }
-                  }}
-                  placeholder={activeTarget.type === 'room'
-                    ? `Message #${activeTarget.item.name} (${activeTarget.item.members?.length || 0} coworkers)…`
-                    : `Ask ${activeTarget.item.name} anything…`}
-                  rows={2}
-                  className="hive-bare-input w-full bg-transparent border-0 px-4 pt-3.5 pb-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-0 resize-none min-h-[60px] max-h-40"
-                />
-                <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-                  <div className="flex items-center gap-2 min-w-0 text-xs text-gray-500">
-                    {activeTarget.type === 'room' ? (
-                      <>
-                        <span className="truncate text-gray-300 font-medium">#{activeTarget.item.name}</span>
-                        <span className="hidden sm:inline truncate text-gray-500">
-                          {activeTarget.item.members?.length || 0} coworkers
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="truncate text-gray-300 font-medium">{activeTarget.item.name}</span>
-                        {activeTarget.item.persona_role && (
-                          <span className="hidden sm:inline truncate" style={{ color: activeTarget.item.avatar_color }}>
-                            {activeTarget.item.persona_role}
-                          </span>
-                        )}
-                        {activeTarget.item.model && (
-                          <span className="hidden md:inline font-mono text-[11px] text-gray-500 truncate">
-                            · {shortModelName(activeTarget.item.model)}
-                          </span>
-                        )}
-                      </>
+          {/* Floating unified prompt-first composer */}
+          <div className="hive-composer rounded-2xl w-full">
+            <textarea
+              value={heroPrompt}
+              onChange={e => setHeroPrompt(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleHeroSubmit();
+                }
+              }}
+              placeholder={targetingChief ? 'Give your chief of staff a goal…' : activeTarget.type === 'room'
+                ? `Message #${activeTarget.item.name} (${activeTarget.item.members?.length || 0} coworkers)…`
+                : `Ask ${activeTarget.item.name} anything…`}
+              rows={2}
+              className="hive-bare-input w-full bg-transparent border-0 px-4 pt-3.5 pb-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-0 resize-none min-h-[60px] max-h-40"
+            />
+            <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+              <div className="flex items-center gap-2 min-w-0 text-xs text-gray-500">
+                {targetingChief && !chief ? (
+                  options.length ? (
+                    <select
+                      aria-label="Chief of Staff model"
+                      className="max-w-full bg-transparent text-gray-300 text-xs truncate"
+                      value={chiefModel}
+                      onChange={e => setChosenModel(e.target.value)}
+                    >
+                      {options.map(m => <option key={m.id} value={m.id}>{m.id}</option>)}
+                    </select>
+                  ) : models === null ? 'Finding models…' : (
+                    <button type="button" className="text-blue-400" onClick={() => navigate('/models')}>
+                      Choose a model with tool calling
+                    </button>
+                  )
+                ) : activeTarget.type === 'room' ? (
+                  <>
+                    <span className="truncate text-gray-300 font-medium">#{activeTarget.item.name}</span>
+                    <span className="hidden sm:inline truncate text-gray-500">
+                      {activeTarget.item.members?.length || 0} coworkers
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="truncate text-gray-300 font-medium">{activeTarget.item.name}</span>
+                    {activeTarget.item.persona_role && (
+                      <span className="hidden sm:inline truncate" style={{ color: activeTarget.item.avatar_color }}>
+                        {activeTarget.item.persona_role}
+                      </span>
                     )}
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setRoomModalOpen(true)}
-                      className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs text-gray-400 hover:text-gray-100 bg-[var(--hive-bg)] border border-[var(--hive-border)] hover:border-[var(--hive-border-strong)] transition-colors"
-                    >
-                      <Hash size={12} /> New room
-                    </button>
-                    <Button
-                      size="icon"
-                      className="rounded-xl w-8 h-8"
-                      onClick={handleHeroSubmit}
-                      disabled={!heroPrompt.trim() || (activeTarget.type === 'agent' && !activeTarget.item.model)}
-                      title={activeTarget.type === 'room'
-                        ? `Send to #${activeTarget.item.name} (Enter)`
-                        : `Send to ${activeTarget.item.name} (Enter)`}
-                    >
-                      <Send size={14} />
-                    </Button>
-                  </div>
-                </div>
+                    {activeTarget.item.model && (
+                      <span className="hidden md:inline font-mono text-[11px] text-gray-500 truncate">
+                        · {shortModelName(activeTarget.item.model)}
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
-            </>
-          ) : !loading ? (
-            <div className="flex items-center justify-center gap-2 pt-1">
-              {starterModel && (
-                <Button onClick={() => createStarter(starterModel)} disabled={creatingStarter}>
-                  <Zap size={15} /> {creatingStarter ? 'Creating…' : 'Create starter coworker'}
+
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRoomModalOpen(true)}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs text-gray-400 hover:text-gray-100 bg-[var(--hive-bg)] border border-[var(--hive-border)] hover:border-[var(--hive-border-strong)] transition-colors"
+                >
+                  <Hash size={12} /> New room
+                </button>
+                <Button
+                  size="icon"
+                  className="rounded-xl w-8 h-8"
+                  onClick={handleHeroSubmit}
+                  disabled={opening || !heroPrompt.trim() || (activeTarget.type === 'agent' && !activeTarget.item.model)}
+                  title={activeTarget.type === 'room'
+                    ? `Send to #${activeTarget.item.name} (Enter)`
+                    : `Send to ${activeTarget.item.name} (Enter)`}
+                >
+                  <Send size={14} />
                 </Button>
-              )}
-              <Button variant={starterModel ? 'secondary' : 'primary'} onClick={handleCreate}>
-                <Plus size={15} /> {starterModel ? 'Customize coworker' : 'Create your first coworker'}
-              </Button>
+              </div>
             </div>
-          ) : null}
+          </div>
         </div>
       </section>
 
       {/* Main Coworker Directory + Collapsible Status Footer */}
       <div className="max-w-6xl mx-auto w-full px-6 py-7 flex flex-col gap-6 flex-1">
+        {/* Live Chief of Staff parallel activity strip */}
+        {chiefJobs.length > 0 && (
+          <section
+            aria-label="Live team activity"
+            className="rounded-2xl border border-amber-500/35 bg-amber-500/[0.06] p-4 flex flex-col gap-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                  <Users size={12} />
+                </span>
+                <span className="font-semibold text-gray-100">
+                  {chiefJobs.length > 1
+                    ? `${chiefJobs.length} agents working in parallel`
+                    : `${chiefJobs[0].name} is working`}
+                </span>
+                <span className="text-gray-400">via Chief of Staff</span>
+              </div>
+              <Button size="sm" variant="secondary" onClick={() => openChief()}>
+                Watch live <ChevronRight size={12} />
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {chiefJobs.map(job => (
+                <button
+                  key={job.jobId}
+                  type="button"
+                  onClick={() => openChief()}
+                  className="text-left rounded-xl border border-[var(--hive-border)] bg-[var(--hive-surface)] hover:border-[var(--hive-border-strong)] px-3 py-2 flex items-start gap-2.5 transition-colors"
+                >
+                  <div className="relative shrink-0 mt-0.5">
+                    <AgentAvatar name={job.name} color={job.avatarColor} size={22} />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse ring-2 ring-[var(--hive-surface)]" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 justify-between">
+                      <span className="text-xs font-medium text-gray-100 truncate">
+                        {job.name}
+                      </span>
+                      <span className="text-[10.5px] text-amber-300 shrink-0">
+                        {formatJobPhase(job.phase, job.currentTool)}
+                      </span>
+                    </div>
+                    {job.task && (
+                      <p className="text-[11px] text-gray-400 truncate mt-0.5" title={job.task}>
+                        {job.task}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Rooms strip (group chats) when any exist */}
         {rooms.length > 0 && (
           <div className="flex flex-col gap-3">
@@ -845,7 +929,7 @@ export function Dashboard() {
           <div>
             {sessionSearching && <div className="text-gray-500 text-sm py-4 text-center">Searching…</div>}
             {!sessionSearching && search.trim() && (
-              <SessionSearchResults results={sessionResults} agents={agents} onSelect={handleSessionSelect} />
+              <SessionSearchResults results={sessionResults} agents={roster} onSelect={handleSessionSelect} />
             )}
             {!search.trim() && (
               <div className="text-center py-12 text-gray-500">
@@ -865,9 +949,7 @@ export function Dashboard() {
             </h3>
             <p className="text-xs text-gray-500 mt-1 mb-5">
               {agents.length === 0
-                ? (starterModel
-                  ? 'You have a model ready — create a starter coworker and jump straight into chat'
-                  : 'Create your first AI coworker or hire from the Staff directory')
+                ? 'Your chief of staff can bring in temporary specialists or hire a coworker for recurring work.'
                 : 'Try a different filter'}
             </p>
             {agents.length === 0 && (

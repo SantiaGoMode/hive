@@ -638,11 +638,24 @@ describe('colony model planning', () => {
 });
 
 describe('model system routes', () => {
-  it('proposes a per-role model plan for a recipe', async () => {
+  it('proposes a per-role model plan for a recipe', async t => {
+    // A real installed model can silently time out and still pass on the
+    // heuristic plan. Exercise discovery and require an operator result.
+    t.mock.method(global, 'fetch', async url => {
+      if (String(url).endsWith('/api/tags')) {
+        return Response.json({ models: [{ name: 'planner:8b' }, { name: 'worker:3b' }] });
+      }
+      return Response.json({ capabilities: ['completion', 'tools'] });
+    });
+    const generate = t.mock.method(require('../lib/providers'), 'generateText', async () =>
+      JSON.stringify({ operator: 'planner:8b', software_developer: 'worker:3b' }));
     const res = await request(server).post('/api/colony/propose-models').send({ recipe_id: 'development_team', cloud_enabled: false });
     assert.equal(res.status, 200);
-    assert.ok(res.body.model_plan && res.body.model_plan.operator);
-    assert.ok('software_developer' in res.body.model_plan);
+    assert.equal(generate.mock.callCount(), 1);
+    assert.equal(generate.mock.calls[0].arguments[2].reasoning, false);
+    assert.equal(res.body.source, 'operator');
+    assert.equal(res.body.model_plan.operator, 'planner:8b');
+    assert.equal(res.body.model_plan.software_developer, 'worker:3b');
   });
 
   it('rejects launch with a cloud model when cloud is disabled', async () => {
@@ -686,6 +699,20 @@ describe('proposeModelPlanLLM', () => {
     const r = await models.proposeModelPlanLLM(recipe, pool, { cloudEnabled: true, providers: fakeProviders });
     assert.equal(r.source, 'heuristic');
     assert.ok(r.model_plan.operator);
+  });
+
+  it('aborts a stalled proposal and returns a local plan', async () => {
+    let aborted = false;
+    const providers = { generateText: (_, messages, { signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        aborted = true;
+        reject(signal.reason);
+      }, { once: true });
+    }) };
+    const result = await models.proposeModelPlanLLM(recipe, pool, { providers, timeoutMs: 10 });
+    assert.ok(aborted);
+    assert.equal(result.source, 'heuristic');
+    assert.ok(pool.ollama.some(m => m.id === result.model_plan.operator));
   });
 });
 

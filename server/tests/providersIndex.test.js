@@ -186,6 +186,44 @@ describe('buildProviderCallConfig', () => {
   });
 });
 
+describe('Ollama memory budgeting', () => {
+  it('selects short context windows and MLX idle retention only for constrained local Macs', () => {
+    const policy = providers.ollamaMemoryPolicy;
+    const gib = 1024 ** 3;
+    assert.deepEqual(policy('gemma4:26b-mlx', 'http://localhost:11434', 'darwin', 24 * gib), { shortWindow: 16384, keepAlive: '30s' });
+    assert.deepEqual(policy('gemma4:26b-mlx', 'http://127.0.0.1:11434', 'darwin', 64 * gib), { shortWindow: 16384, keepAlive: undefined });
+    assert.deepEqual(policy('gemma4:26b-mlx', 'http://remote:11434', 'darwin', 24 * gib), { shortWindow: 16384, keepAlive: undefined });
+    assert.deepEqual(policy('gemma4:26b-mlx', 'http://localhost:11434', 'linux', 16 * gib), { shortWindow: 16384, keepAlive: undefined });
+    assert.deepEqual(policy('qwen3:8b', 'http://localhost:11434', 'darwin', 24 * gib), { shortWindow: 8192 });
+    assert.deepEqual(policy('qwen3:8b', 'http://[::1]:11434', 'darwin', 32 * gib), { shortWindow: 8192 });
+    assert.deepEqual(policy('qwen3:8b', 'http://127.0.0.1:11434', 'darwin', 64 * gib), {});
+    assert.deepEqual(policy('qwen3:8b', 'http://remote:11434', 'darwin', 24 * gib), {});
+    assert.deepEqual(policy('qwen3:8b', 'http://localhost:11434', 'linux', 16 * gib), {});
+    assert.deepEqual(policy('qwen3:8b', 'not-a-url', 'darwin', 24 * gib), {});
+  });
+
+  it('keeps short and tool-equipped turns on the short window while preserving long or multimodal turns', () => {
+    const size = providers.ollamaContextSize;
+    const opts = { num_ctx: 32768, num_predict: 4096 };
+    const messages = [{ role: 'user', content: 'Hello' }];
+    assert.equal(size(opts, messages, [], 8192), 8192);
+    assert.equal(size(opts, messages, [], 16384), 16384);
+    // Chief / coder tool schemas (~8.5KB ASCII JSON) stay on the same 8K window as workers.
+    assert.equal(size(opts, [{ role: 'system', content: 's'.repeat(1500) }, ...messages], [{ description: 't'.repeat(7000) }], 8192), 8192);
+    // Large schemas, long ASCII/CJK prompts, images, and big output budgets keep the full 32K window.
+    assert.equal(size(opts, messages, [{ description: 'x'.repeat(15000) }], 8192), 32768);
+    assert.equal(size(opts, messages, [{ description: 'x'.repeat(30000) }], 16384), 32768);
+    assert.equal(size(opts, [{ content: '猫'.repeat(6000) }], [], 16384), 32768);
+    assert.equal(size(opts, [{ content: '猫'.repeat(2000) }], [], 8192), 32768);
+    assert.equal(size(opts, [{ content: [{ type: 'image' }] }], [], 8192), 32768);
+    assert.equal(size({ ...opts, num_predict: 16000 }, messages, [], 16384), 32768);
+    assert.equal(size({ ...opts, num_predict: 8192 }, messages, [], 8192), 32768);
+    assert.equal(size({ ...opts, num_ctx: 8192 }, messages, [], 16384), 8192);
+    assert.equal(size({ num_ctx: 32768 }, messages, [], 8192), 32768);
+    assert.equal(size(opts, messages, [], undefined), 32768);
+  });
+});
+
 describe('ollamaCapabilities cache keying', () => {
   let savedFetch;
   beforeEach(() => {
@@ -195,6 +233,17 @@ describe('ollamaCapabilities cache keying', () => {
   afterEach(() => {
     global.fetch = savedFetch;
     ollamaCaps._resetForTests();
+  });
+
+  it('shares one in-flight probe across simultaneous chat turns', async () => {
+    let count = 0;
+    global.fetch = async () => {
+      count++;
+      return { ok: true, json: async () => ({ capabilities: ['tools'] }) };
+    };
+    const results = await Promise.all(Array.from({ length: 32 }, () => ollamaCaps.supportsTools('model', 'http://local')));
+    assert.ok(results.every(Boolean));
+    assert.equal(count, 1);
   });
 
   it('keys capabilities by both ollamaUrl and model name', async () => {

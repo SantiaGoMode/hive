@@ -16,6 +16,12 @@ export const useAgentStore = create((set) => ({
     }
   },
 
+  ensureChief: async (model) => {
+    const chief = await api.ensureChief(model);
+    set(s => ({ agents: [chief, ...s.agents.filter(a => a.id !== chief.id)] }));
+    return chief;
+  },
+
   createAgent: async (data) => {
     const agent = await api.createAgent(data);
     set(s => ({ agents: [agent, ...s.agents] }));

@@ -2,9 +2,14 @@ const { describe, it, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const db = require('../db');
 const automationJobs = require('../lib/automationJobs');
+const { waitForRun } = require('./helpers/waitForRun');
 
 const prefix = `test-${Date.now()}-`;
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function waitForJob(id) {
+  const query = db.prepare('SELECT * FROM automation_jobs WHERE id=?');
+  return waitForRun(() => query.get(id));
+}
 
 afterEach(() => {
   db.prepare('DELETE FROM automation_jobs WHERE kind LIKE ?').run(`${prefix}%`);
@@ -22,8 +27,7 @@ describe('durable automation jobs', () => {
       kind, source: 'test', sourceRef: 'source-1', idempotencyKey: `${prefix}idem`,
     });
     assert.equal(duplicate.id, first.id);
-    await sleep(30);
-    const stored = db.prepare('SELECT * FROM automation_jobs WHERE id=?').get(first.id);
+    const stored = await waitForJob(first.id);
     assert.equal(stored.status, 'succeeded');
     assert.equal(stored.attempt, 1);
     assert.equal(stored.result_ref, 'result-1');
@@ -43,13 +47,13 @@ describe('durable automation jobs', () => {
     const job = automationJobs.enqueue({
       kind, source: 'test', idempotencyKey: `${prefix}dead`, maxAttempts: 1,
     });
-    await sleep(30);
-    assert.equal(db.prepare('SELECT status FROM automation_jobs WHERE id=?').get(job.id).status, 'dead_letter');
+    assert.equal((await waitForJob(job.id)).status, 'dead_letter');
     shouldFail = false;
     assert.equal(automationJobs.replay(job.id), true);
-    await sleep(30);
-    const replayed = db.prepare('SELECT status, attempt, result_ref FROM automation_jobs WHERE id=?').get(job.id);
-    assert.deepEqual(replayed, { status: 'succeeded', attempt: 1, result_ref: 'recovered' });
+    const replayed = await waitForJob(job.id);
+    assert.equal(replayed.status, 'succeeded');
+    assert.equal(replayed.attempt, 1);
+    assert.equal(replayed.result_ref, 'recovered');
   });
 
   it('requeues work whose in-memory owner disappeared', async () => {
@@ -62,8 +66,8 @@ describe('durable automation jobs', () => {
       VALUES (?, ?, 'test', ?, 'running', 'dead-process', unixepoch()+600, 1)
     `).run(id, kind, id);
     assert.equal(automationJobs.recover(), 1);
-    await sleep(30);
-    const row = db.prepare('SELECT status, result_ref FROM automation_jobs WHERE id=?').get(id);
-    assert.deepEqual(row, { status: 'succeeded', result_ref: 'recovered-after-restart' });
+    const row = await waitForJob(id);
+    assert.equal(row.status, 'succeeded');
+    assert.equal(row.result_ref, 'recovered-after-restart');
   });
 });

@@ -64,10 +64,22 @@ function readAgent(id) {
   return row ? rowToAgent(row) : null;
 }
 
+const CHIEF_ID = 'chief-of-staff';
+
+// The reserved id is server-owned. Imported profiles and model-supplied
+// fields must never turn an ordinary coworker into the workspace chief.
+function ensureChief(data) {
+  return db.transaction(() => readAgent(CHIEF_ID) || persistAgent(null, data, CHIEF_ID)).immediate();
+}
+
 function writeAgent(id, data) {
+  return persistAgent(id, data);
+}
+
+function persistAgent(id, data, createId = null) {
   if (!id) {
     // ── Create ────────────────────────────────────────────────────────────────
-    const newId_ = newId();
+    const newId_ = createId || newId();
     const workspace = agentWorkspace(newId_);
     fs.mkdirSync(path.join(workspace, 'sessions'), { recursive: true });
 
@@ -130,6 +142,8 @@ function writeAgent(id, data) {
 }
 
 function deleteAgent(id) {
+  // Recreating this reserved id would reattach old threads and schedules.
+  if (id === CHIEF_ID) throw new Error('Chief of Staff is built into the workspace.');
   const agent = readAgent(id);
   db.prepare('DELETE FROM agents WHERE id = ?').run(id);
   // Best-effort cleanup of any associated sandbox container so deletions don't leak containers.
@@ -150,4 +164,4 @@ function touchAgent(id) {
   db.prepare('UPDATE agents SET last_active=unixepoch() WHERE id=?').run(id);
 }
 
-module.exports = { listAgents, readAgent, writeAgent, deleteAgent, touchAgent, stripProviderPrefix };
+module.exports = { CHIEF_ID, ensureChief, listAgents, readAgent, writeAgent, deleteAgent, touchAgent, stripProviderPrefix };

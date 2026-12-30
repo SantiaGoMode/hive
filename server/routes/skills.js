@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { updateSkill } = require('../lib/skillCatalog');
 const { v4 } = require('../lib/uuid');
 const mcpManager = require('../lib/mcpClient');
 const { builtInToolCatalog } = require('../lib/agentTools');
@@ -68,22 +69,10 @@ router.put('/:id', (req, res) => {
     ? JSON.stringify(normalizeTemplates(req.body.templates))
     : (existing.templates || '[]');
   try {
-    db.prepare('UPDATE skills SET name=?, description=?, instructions=?, templates=?, updated_at=unixepoch() WHERE id=?')
-      .run(name, description, instructions, templates, req.params.id);
+    updateSkill(existing, { name, description, instructions, templates });
   } catch (e) {
+    if (e.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw e;
     return res.status(409).json({ error: `A skill named "${name}" already exists` });
-  }
-  // Propagate renames into staff profiles so assignments stay consistent.
-  if (name !== existing.name) {
-    const profiles = db.prepare('SELECT id, skills FROM staff_profiles').all();
-    for (const p of profiles) {
-      let skills;
-      try { skills = JSON.parse(p.skills || '[]'); } catch { continue; }
-      if (!Array.isArray(skills) || !skills.includes(existing.name)) continue;
-      const next = skills.map(s => (s === existing.name ? name : s));
-      db.prepare('UPDATE staff_profiles SET skills=?, updated_at=unixepoch() WHERE id=?')
-        .run(JSON.stringify(next), p.id);
-    }
   }
   res.json(rowToJson(db.prepare('SELECT * FROM skills WHERE id=?').get(req.params.id)));
 });

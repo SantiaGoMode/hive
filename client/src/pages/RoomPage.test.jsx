@@ -111,3 +111,26 @@ describe('RoomPage composer @mention popover and attachments', () => {
     expect(screen.queryByText('notes.js')).toBeNull();
   });
 });
+
+it('sets the mention caret before immediate typing or paste, even in the middle of a draft', async () => {
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  vi.spyOn(api, 'getRoom').mockResolvedValue({
+    id: 'r1', name: 'editorial', messages: [],
+    members: [{ id: 'avery', name: 'Avery', model: 'local' }],
+  });
+  render(
+    <MemoryRouter initialEntries={['/room/r1']}>
+      <Routes><Route path="/room/:roomId" element={<RoomPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  const input = await screen.findByPlaceholderText(/Message #editorial/);
+  fireEvent.change(input, { target: { value: '@Avlater', selectionStart: 3 } });
+  fireEvent.keyDown(input, { key: 'Tab' });
+  expect(input.value).toBe('@Avery later');
+  expect(input.selectionStart).toBe(7);
+  input.setRangeText('Please confirm ', input.selectionStart, input.selectionEnd, 'end');
+  fireEvent.input(input);
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  expect(input.value).toBe('@Avery Please confirm later');
+  expect(input.selectionStart).toBe('@Avery Please confirm '.length);
+});

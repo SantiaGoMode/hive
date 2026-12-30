@@ -7,6 +7,12 @@ describe('classifyLocalModel', () => {
   it('tiers by capability and capacity', () => {
     expect(classifyLocalModel(m('qwen2.5-coder:14b', ['completion', 'tools', 'insert'], '14.8B'))).toBe('agent-ready');
     expect(classifyLocalModel(m('qwen3:14b', ['completion', 'tools', 'thinking'], '14.8B'))).toBe('agent-ready');
+    expect(classifyLocalModel(m('gemma4:26b-mlx', ['completion', 'tools', 'thinking', 'vision'], '26B'))).toBe('agent-ready');
+    expect(classifyLocalModel(m('gpt-oss:20b', ['completion', 'tools', 'thinking'], '20B'))).toBe('agent-ready');
+    expect(classifyLocalModel(m('llama3.3:latest', ['completion', 'tools'], '70.6B'))).toBe('agent-ready');
+    expect(classifyLocalModel(m('llama4:scout', ['completion', 'tools', 'vision'], '109B'))).toBe('agent-ready');
+    expect(classifyLocalModel(m('mistral-small3.2:latest', ['completion', 'tools', 'vision'], '24B'))).toBe('agent-ready');
+    expect(classifyLocalModel(m('devstral:latest', ['completion', 'tools'], '24B'))).toBe('agent-ready');
     expect(classifyLocalModel(m('qwen2.5:1.5b', ['completion', 'tools'], '1.5B'))).toBe('tools-light');
     expect(classifyLocalModel(m('llama3.1:8b', ['completion', 'tools'], '8.0B'))).toBe('tools-light'); // weak multi-step family
     expect(classifyLocalModel(m('mistral:7b', ['completion', 'tools'], '7.2B'))).toBe('tools-light');

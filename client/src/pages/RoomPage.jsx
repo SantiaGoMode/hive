@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Hash, Send, Square, PanelRight, Users, SlidersHorizontal, Trash2,
@@ -452,19 +452,25 @@ export function RoomPage() {
     setMentionIndex(0);
   }, []);
 
+  // Restore the caret as React commits the replacement, before another
+  // keystroke or paste can move it.
+  const mentionCursor = useRef(null);
+  useLayoutEffect(() => {
+    const cursor = mentionCursor.current;
+    mentionCursor.current = null;
+    if (cursor === null || !inputRef.current) return;
+    inputRef.current.focus();
+    inputRef.current.setSelectionRange(cursor, cursor);
+  }, [input, mentionMatch]);
+
   const applyMention = useCallback((member) => {
     if (!mentionMatch) return;
     const tag = buildMentionTag(member, activeMembers);
     const { nextText, nextCursor } = insertMentionText(input, mentionMatch, tag);
+    mentionCursor.current = nextCursor;
     setInput(nextText);
     setMentionMatch(null);
     setMentionIndex(0);
-    requestAnimationFrame(() => {
-      if (inputRef.current) {
-        inputRef.current.focus();
-        inputRef.current.setSelectionRange(nextCursor, nextCursor);
-      }
-    });
   }, [mentionMatch, activeMembers, input]);
 
   const addFiles = useCallback(async (files) => {

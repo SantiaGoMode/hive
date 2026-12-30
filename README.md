@@ -23,6 +23,18 @@ Hive is a calm, focused workspace for running AI coworkers locally — structure
 
 ## Highlights
 
+### Chief of Staff
+
+Home opens with **Chief of Staff** selected. Pick a model with tool calling for the first message. The pinned sidebar entry reopens the latest conversation, and **+** starts a fresh thread. You can change the chief’s model, instructions and memory in its profile.
+
+> Ask my writer to draft a launch announcement, spin up a temporary customer advocate to critique it, and bring me the revised version.
+
+The chief can answer directly, assign work to existing coworkers, or run one-off specialists on its own model. Expand an assignment in chat to read the brief and response. Ask the chief to hire a permanent coworker when you want to reuse a role.
+
+- Existing coworkers use their configured models, memory and work tools. A cloud coworker receives its assignment through its cloud provider, even if the chief runs locally.
+- Temporary specialists have no saved profile or private workspace. They can use web search when the chief has it enabled. New permanent hires also get their own memory.
+- Delegation runs inside a direct chat, one assignment at a time, with up to eight assignments and three hires per message. Workers cannot recursively delegate. Stop cancels the current run.
+
 ### 👤 Workday-Style Coworkers & Live Scorecards
 ![Coworker Profile](docs/screenshots/v21-profile.png)
 - Hire from **8 curated starter roles** (Software Engineer, Code Reviewer, Research Analyst, Product Manager, Editorial Writer, Strategy & Data Analyst, Executive Assistant, QA & Security Engineer) or create custom coworkers from scratch.
@@ -95,6 +107,17 @@ npm run dev
 ```
 Open `http://localhost:5173` (or build for production with `npm run build && npm start` on `http://localhost:3001`).
 
+### Ollama memory use
+
+Hive keeps short text turns on a smaller context window when the configured
+window is larger and the prompt, tool schemas, and output budget fit (`16,384`
+tokens for MLX models; `8,192` tokens for local Ollama models on Macs with
+32 GB of RAM or less) so concurrent models stay resident without unload/reload
+thrashing. Longer requests, large CJK prompts, and image inputs keep the full
+configured window. On Macs with 32 GB of RAM or less, Hive also asks local
+Ollama to release idle MLX models after 30 seconds. The first message after an
+idle period may take longer to start.
+
 ---
 
 ## Testing & Evaluation
@@ -105,7 +128,15 @@ npm run test:client          # Frontend Vitest suite
 npm run eval                 # Deterministic agent-harness evals
 npm run eval -- --replay-db  # Audit saved SQLite transcripts
 npm run test:ci              # Full tests, ESLint, and Vite production build
+npm run test:stress          # Concurrent end-to-end workload with installed Chrome
 ```
+
+The stress test starts an isolated Hive server and a local scripted Ollama endpoint
+(pass `--live` to run against real local Ollama models). It runs 10 Chrome tabs
+in one profile, 32 additional WebSocket chats, 12 scheduled jobs and 120
+concurrent API reads. It checks streamed answers, saved conversations and
+cross-tab notifications, and prints latency percentiles. It uses temporary
+storage and requires no model download or provider keys in simulated mode.
 
 ---
 

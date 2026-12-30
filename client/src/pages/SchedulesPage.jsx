@@ -287,9 +287,11 @@ function ScheduleEditor({ schedule, agents, pipelines, teams, onSave, onClose })
 }
 
 // ── Schedule card ─────────────────────────────────────────────────────────────
-function ScheduleCard({ schedule, agents, pipelines, teams, onEdit, onDelete, onToggle, onRefresh }) {
+function ScheduleCard({ schedule, agents, pipelines, teams, onEdit, onDelete, onToggle, onRefresh, onStatus }) {
   const [expanded, setExpanded] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const watching = Boolean(schedule.active_status);
+  const running = starting || watching;
   const [clearingHistory, setClearingHistory] = useState(false);
 
   const targetType = schedule.pipeline_id ? 'pipeline' : schedule.team_id ? 'team' : 'agent';
@@ -299,16 +301,43 @@ function ScheduleCard({ schedule, agents, pipelines, teams, onEdit, onDelete, on
       ? (teams.find(t => t.id === schedule.team_id)?.name ?? schedule.team_id)
       : (agents.find(a => a.id === schedule.agent_id)?.name ?? schedule.agent_id);
 
+  useEffect(() => {
+    if (!watching) return;
+    let cancelled = false;
+    let timeout;
+    let failures = 0;
+    const poll = async () => {
+      try {
+        const current = await api.getSchedule(schedule.id);
+        if (cancelled) return;
+        failures = 0;
+        onStatus(schedule.id, current);
+        if (!current.active_status) return;
+      } catch (error) {
+        if (cancelled) return;
+        if (++failures === 3) {
+          toast.error(`Could not refresh schedule: ${error.message}`);
+          onRefresh();
+        }
+      }
+      timeout = setTimeout(poll, failures >= 3 ? 10000 : 1500);
+    };
+    timeout = setTimeout(poll, 1000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
+  }, [watching, schedule.id, onStatus, onRefresh]);
+
   const handleRunNow = async () => {
-    setRunning(true);
+    setStarting(true);
     try {
       await api.runScheduleNow(schedule.id);
-      // Poll for result after the agent likely finishes
-      setTimeout(() => onRefresh(), 3000);
+      onStatus(schedule.id, { active_status: 'queued' });
     } catch (e) {
       toast.error(`Failed to run schedule: ${e.message}`);
     } finally {
-      setRunning(false);
+      setStarting(false);
     }
   };
 
@@ -371,7 +400,7 @@ function ScheduleCard({ schedule, agents, pipelines, teams, onEdit, onDelete, on
             <button onClick={() => onDelete(schedule.id)} className="p-1.5 text-gray-400 hover:text-red-400 rounded-lg hover:bg-gray-800">
               <Trash2 size={13} />
             </button>
-            <button onClick={() => setExpanded(e => !e)} className="p-1.5 text-gray-400 hover:text-gray-100 rounded-lg hover:bg-gray-800">
+            <button onClick={() => setExpanded(e => !e)} aria-expanded={expanded} aria-label="Schedule details" className="p-1.5 text-gray-400 hover:text-gray-100 rounded-lg hover:bg-gray-800">
               {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </button>
           </div>
@@ -381,12 +410,17 @@ function ScheduleCard({ schedule, agents, pipelines, teams, onEdit, onDelete, on
         <div className="flex flex-wrap gap-3 mt-3 text-xs text-gray-500">
           <span>Runs: <span className="text-gray-300">{schedule.run_count}</span></span>
           <span>Last run: <span className="text-gray-300">{fmtTime(schedule.last_run)}</span></span>
-          {schedule.last_error && (
+          {running && (
+            <span role="status" className="text-blue-400">
+              {schedule.active_status === 'retry_wait' ? 'Waiting to retry' : 'Running…'}
+            </span>
+          )}
+          {!running && schedule.last_error && (
             <span className="flex items-center gap-1 text-red-400">
               <AlertCircle size={11} /> Error
             </span>
           )}
-          {!schedule.last_error && schedule.last_run && (
+          {!running && !schedule.last_error && schedule.last_run && (
             <span className="flex items-center gap-1 text-green-400">
               <CheckCircle size={11} /> OK
             </span>
@@ -420,7 +454,7 @@ function ScheduleCard({ schedule, agents, pipelines, teams, onEdit, onDelete, on
           {schedule.last_output && (
             <div>
               <div className="flex items-center justify-between mb-1">
-                <p className="text-xs text-gray-500 font-medium">Last output</p>
+                <p className="text-xs text-gray-500 font-medium">Last successful output</p>
                 <CopyButton text={schedule.last_output} size={11} title="Copy output" className="flex-shrink-0" />
               </div>
               <div className="bg-gray-900 border border-gray-700 rounded-lg p-3 max-h-72 overflow-y-auto text-sm text-gray-200">
@@ -431,7 +465,7 @@ function ScheduleCard({ schedule, agents, pipelines, teams, onEdit, onDelete, on
           <div className="pt-1 border-t border-gray-800/60 flex justify-end">
             <button
               onClick={handleClearHistory}
-              disabled={clearingHistory}
+              disabled={clearingHistory || running}
               className="flex items-center gap-1 text-xs text-gray-600 hover:text-gray-400 transition-colors disabled:opacity-50"
             >
               <RotateCcw size={10} />
@@ -486,6 +520,10 @@ export default function SchedulesPage({ embedded = false } = {}) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const updateStatus = useCallback((id, changes) => {
+    setSchedules(rows => rows.map(row => row.id === id ? { ...row, ...changes } : row));
+  }, []);
 
   const handleToggle = async (id) => {
     try {
@@ -562,6 +600,7 @@ export default function SchedulesPage({ embedded = false } = {}) {
               onDelete={setDeleteId}
               onToggle={handleToggle}
               onRefresh={load}
+              onStatus={updateStatus}
             />
           ))}
         </div>

@@ -4,6 +4,10 @@ import {
   XCircle, Loader, Paperclip, X, Image, FileText, Zap, AlertTriangle, Brain,
   Sparkles,
 } from 'lucide-react';
+import { CHIEF_ID, isWorkerTool, formatDuration } from '../../lib/chiefOfStaff';
+import { LiveTeamBoard, ParallelResultGroup } from './TeamActivityBoard';
+import { useAgentStore } from '../../stores/agentStore';
+import { useActivityStore } from '../../stores/activityStore';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { Button } from '../ui/Button';
 import { AgentAvatar } from '../agents/AgentAvatar';
@@ -11,7 +15,7 @@ import { MarkdownContent } from '../MarkdownContent';
 import { cn, formatDate } from '../../lib/utils';
 import { chatSendState } from '../../lib/frontendRegression';
 import { toast } from '../../stores/toastStore';
-import { downloadAuthenticated } from '../../lib/api';
+import { api, downloadAuthenticated } from '../../lib/api';
 import { useAuthenticatedUrl } from '../../hooks/useAuthenticatedUrl';
 
 // Heuristic for models that natively emit live reasoning/thinking tokens so
@@ -32,6 +36,11 @@ function shortModelName(modelId = '') {
 }
 
 function buildStarterPrompts(agent) {
+  if (agent.id === CHIEF_ID) return [
+    'Who’s on my team and what can I delegate to each person?',
+    'Spin up a strategist, critic, and pricing analyst in parallel to evaluate my idea',
+    'Help me prioritize my week and decide what to delegate',
+  ];
   const tools = Array.isArray(agent.tools) ? agent.tools : [];
   const prompts = [];
   if (tools.includes('sandbox')) {
@@ -95,12 +104,71 @@ function formatToolResult(result) {
   return JSON.stringify(result, null, 2);
 }
 
-function ToolCallCard({ name, args, result, serverName }) {
+function assignmentLabel(name, args, result) {
+  switch (name) {
+    case 'list_team': return 'Team roster';
+    case 'delegate_task': return result?.name || args?.coworker || 'Coworker';
+    case 'spawn_specialist': return result?.name || args?.role || 'Coworker';
+    case 'run_parallel': return `Parallel team (${result?.results?.length || args?.assignments?.length || 0})`;
+    case 'hire_coworker': return (result?.hired ? 'Hired ' : 'Hire ') + (args?.name || 'coworker');
+    default: return null;
+  }
+}
+
+// A stopped turn has no collective tool_result. Keep any individual answers
+// already received, and distinguish cancelled assignments from failures.
+function stoppedTool(tool, index, workers) {
+  if (tool.status !== 'pending' || !isWorkerTool(tool.name)) return tool;
+  const parent = tool.id || `parallel-${index + 1}`;
+  const results = workers.filter(w => w.parentCallId === parent || w.jobId === parent)
+    .map(({ name, task, status, response, error, durationMs, model, created }) => ({
+      name, task, response, error, durationMs, model, created,
+      status: status === 'running' ? 'stopped' : status,
+    }));
+  const result = tool.name === 'run_parallel' ? { results } : results[0] || { status: 'stopped' };
+  return { ...tool, status: 'stopped', result };
+}
+
+function AssignmentCard({ name, args, result, pending = false, durationMs = null }) {
+  const brief = args?.task || args?.instructions;
+  const roster = result?.coworkers?.map(a => [a.name, a.role, a.model].filter(Boolean).join(' · ')).join('\n');
+  const detail = result?.error || result?.response || roster || (result?.coworkers ? 'No coworkers with a model yet.' : result?.role);
+  return (
+    <details className="mt-1.5 rounded-xl border border-[var(--hive-border)] bg-[var(--hive-surface)] text-xs">
+      <summary className="flex items-center gap-2 px-3 py-2.5 cursor-pointer">
+        {pending ? <Loader size={13} className="text-blue-400 animate-spin shrink-0" />
+          : result?.status === 'stopped' ? <Square size={13} className="text-gray-400 shrink-0" />
+          : result?.error || result == null ? <AlertTriangle size={13} className="text-amber-400 shrink-0" />
+            : <CheckCircle size={13} className="text-emerald-400 shrink-0" />}
+        <span className="font-medium text-gray-200 truncate">{assignmentLabel(name, args, result)}</span>
+        <span className="text-gray-500 truncate flex-1">{result?.status === 'stopped' ? 'Stopped' : brief}</span>
+        {durationMs != null && !pending && (
+          <span className="text-[11px] font-mono text-gray-500 shrink-0">{formatDuration(durationMs)}</span>
+        )}
+        <ChevronDown size={12} className="text-gray-500 shrink-0" />
+      </summary>
+      <div className="border-t border-[var(--hive-border)] p-3 space-y-2 whitespace-pre-wrap break-words max-h-72 overflow-auto">
+        {brief && <p className="text-gray-400">{brief}</p>}
+        <p className={result?.error ? 'text-red-400' : 'text-gray-200'}>
+          {pending ? 'Working…' : result?.status === 'stopped' ? 'Stopped' : detail || (typeof result === 'string' ? result : 'No result recorded.')}
+        </p>
+      </div>
+    </details>
+  );
+}
+
+function ToolCallCard({ name, args, result, serverName, durationMs }) {
   const [open, setOpen] = useState(false);
   const hasError = result?.error;
   const { displayName, mcpServer } = parseMcpToolName(name, serverName);
   const media = mediaSrc(result);
   const mediaUrl = useAuthenticatedUrl(media?.url);
+  if (name === 'run_parallel') {
+    return <ParallelResultGroup args={args} result={result} />;
+  }
+  if (assignmentLabel(name, args, result)) {
+    return <AssignmentCard name={name} args={args} result={result} durationMs={durationMs} />;
+  }
   return (
     <div className="border border-[var(--hive-border)] rounded-xl overflow-hidden text-xs mt-1.5 bg-[var(--hive-surface)]">
       <button
@@ -159,6 +227,9 @@ function ToolCallCard({ name, args, result, serverName }) {
 function ActiveToolCall({ name, args, result, status, subAgent, serverName }) {
   const [open, setOpen] = useState(false);
   const { displayName, mcpServer } = parseMcpToolName(name, serverName);
+  if (assignmentLabel(name, args, result)) {
+    return <AssignmentCard name={name} args={args} result={result} pending={status === 'pending'} />;
+  }
   return (
     <div className={cn(
       'flex items-start gap-2 px-3 py-2 rounded-xl border text-xs mt-1',
@@ -228,7 +299,7 @@ function MessageBubble({ msg, agentName, agentColor }) {
         </div>
         <div className="flex-1 min-w-0 flex flex-col gap-1">
           {msg.toolEvents.map((te, i) => (
-            <ToolCallCard key={i} name={te.name} args={te.args} result={te.result} serverName={te.serverName} />
+            <ToolCallCard key={i} name={te.name} args={te.args} result={te.result} serverName={te.serverName} durationMs={te.durationMs} />
           ))}
           {msg.truncated && (
             <div className="text-xs text-amber-500/80 flex items-center gap-1 mt-0.5">
@@ -287,7 +358,7 @@ function MessageBubble({ msg, agentName, agentColor }) {
         )}
 
         {msg.toolEvents?.map((te, i) => (
-          <ToolCallCard key={i} name={te.name} args={te.args} result={te.result} serverName={te.serverName} />
+          <ToolCallCard key={i} name={te.name} args={te.args} result={te.result} serverName={te.serverName} durationMs={te.durationMs} />
         ))}
       </div>
     </div>
@@ -304,6 +375,7 @@ function LiveThinkingPanel({
   elapsedMs,
   thinkingDurationMs,
   liveTools,
+  liveWorkers,
   compactedInfo,
   thinkingEnabled,
 }) {
@@ -317,6 +389,7 @@ function LiveThinkingPanel({
     }
   }, [thinking, expanded]);
 
+  const activeWorkers = (liveWorkers || []).filter(w => w.status === 'running');
   const pendingTool = [...(liveTools || [])].reverse().find(t => t.status === 'pending');
   const lastFinishedTool = !pendingTool && liveTools?.length ? liveTools[liveTools.length - 1] : null;
   const activeThinking = !hasAnswer;
@@ -326,11 +399,18 @@ function LiveThinkingPanel({
     statusLabel = thinkingDurationMs
       ? `Thought for ${formatElapsed(thinkingDurationMs)}`
       : 'Reasoning';
+  } else if (activeWorkers.length > 1) {
+    statusLabel = `${activeWorkers.length} agents working in parallel…`;
+  } else if (activeWorkers.length === 1) {
+    statusLabel = `${activeWorkers[0].name} is working…`;
   } else if (pendingTool) {
     const { displayName } = parseMcpToolName(pendingTool.name, pendingTool.serverName);
-    statusLabel = `Running ${displayName}…`;
+    statusLabel = assignmentLabel(pendingTool.name, pendingTool.args)
+      ? 'Coordinating your team…' : `Running ${displayName}…`;
   } else if (thinking) {
     statusLabel = 'Thinking…';
+  } else if (liveWorkers?.length > 0) {
+    statusLabel = 'Synthesizing team results…';
   } else if (lastFinishedTool) {
     const { displayName } = parseMcpToolName(lastFinishedTool.name, lastFinishedTool.serverName);
     statusLabel = `Analyzing ${displayName} result…`;
@@ -352,7 +432,7 @@ function LiveThinkingPanel({
             onClick={() => thinking && setExpanded(v => !v)}
             className={cn('flex items-center gap-2 text-xs font-medium min-w-0', thinking ? 'cursor-pointer' : 'cursor-default')}
           >
-            {pendingTool ? (
+            {(pendingTool || activeWorkers.length > 0) ? (
               <Loader size={13} className="text-blue-400 animate-spin flex-shrink-0" />
             ) : (
               <Brain size={13} className={cn('text-purple-400 flex-shrink-0', activeThinking && 'animate-pulse')} />
@@ -446,6 +526,7 @@ export function ChatWindow({
   agent,
   initialMessages,
   initialSessionId,
+  lockToSession = false,
   initialPrompt,
   onInitialPromptConsumed,
   onSessionSaved,
@@ -457,6 +538,7 @@ export function ChatWindow({
   const [streamingText, setStreamingText] = useState('');
   const [streamingThinking, setStreamingThinking] = useState('');
   const [liveTools, setLiveTools]         = useState([]);
+  const [liveWorkers, setLiveWorkers]     = useState([]);
   const [sessionId, setSessionId]         = useState(initialSessionId || null);
   const [attachments, setAttachments]     = useState([]);
   const [dragOver, setDragOver]           = useState(false);
@@ -465,6 +547,7 @@ export function ChatWindow({
   const [sessionSaveError, setSessionSaveError] = useState(null);
   const [showThinking, setShowThinking]   = useState(() => Boolean(agent.reasoning) || isReasoningCapableModel(agent.model));
   const [elapsedMs, setElapsedMs]         = useState(0);
+  const [nowMs, setNowMs]                 = useState(() => Date.now());
   const [thinkingDurationMs, setThinkingDurationMs] = useState(null);
   const [compactedInfo, setCompactedInfo] = useState(null);
 
@@ -473,8 +556,11 @@ export function ChatWindow({
   const fileInputRef = useRef(null);
   const turnStartRef = useRef(null);
   const consumedInitialRef = useRef(null);
+  const attachedRef = useRef(false);
+  const pendingReconnectRef = useRef(false);
   const onMessagesChangeRef = useRef(onMessagesChange);
   const { connect, disconnect, wsRef } = useWebSocket(agent.id);
+  const activeChat = useActivityStore(s => s.chats[agent.id]);
 
   useEffect(() => { onMessagesChangeRef.current = onMessagesChange; }, [onMessagesChange]);
 
@@ -486,11 +572,14 @@ export function ChatWindow({
     setStreamingText('');
     setStreamingThinking('');
     setLiveTools([]);
+    setLiveWorkers([]);
     setPhase('idle');
     setSessionSaveError(null);
     setElapsedMs(0);
     setThinkingDurationMs(null);
     setCompactedInfo(null);
+    attachedRef.current = false;
+    pendingReconnectRef.current = false;
   }, [agent.id, initialMessages, initialSessionId]);
 
   useEffect(() => {
@@ -501,20 +590,27 @@ export function ChatWindow({
     if (phase === 'idle') return undefined;
     if (!turnStartRef.current) turnStartRef.current = Date.now();
     const timer = setInterval(() => {
-      if (turnStartRef.current) setElapsedMs(Date.now() - turnStartRef.current);
+      const now = Date.now();
+      setNowMs(now);
+      if (turnStartRef.current) setElapsedMs(now - turnStartRef.current);
     }, 100);
     return () => clearInterval(timer);
   }, [phase]);
 
   const liveToolsRef = useRef([]);
+  const liveWorkersRef = useRef([]);
 
   useEffect(() => {
     liveToolsRef.current = liveTools;
   }, [liveTools]);
 
   useEffect(() => {
+    liveWorkersRef.current = liveWorkers;
+  }, [liveWorkers]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, streamingText, streamingThinking, liveTools]);
+  }, [messages, streamingText, streamingThinking, liveTools, liveWorkers]);
 
   useEffect(() => {
     onMessagesChangeRef.current?.(messages);
@@ -522,10 +618,20 @@ export function ChatWindow({
 
   const commitStreamingText = useCallback((text, tools, truncated = false, thinking = '', durationMs = null) => {
     if (!text && !tools?.length && !thinking && !truncated) return;
+    const workerByCallId = new Map();
+    for (const w of liveWorkersRef.current) {
+      if (w.jobId) workerByCallId.set(w.jobId, w);
+    }
+    const enrichedTools = tools?.length
+      ? tools.map(t => {
+          const w = t.id ? workerByCallId.get(t.id) : null;
+          return w?.durationMs != null ? { ...t, durationMs: w.durationMs } : t;
+        })
+      : undefined;
     setMessages(prev => [...prev, {
       role: 'assistant',
       content: text,
-      toolEvents: tools?.length ? [...tools] : undefined,
+      toolEvents: enrichedTools,
       ...(thinking ? { thinking } : {}),
       ...(thinking && durationMs ? { thinkingDurationMs: durationMs } : {}),
       truncated,
@@ -534,11 +640,13 @@ export function ChatWindow({
     setStreamingText('');
     setStreamingThinking('');
     setLiveTools([]);
+    setLiveWorkers([]);
     setElapsedMs(0);
     setThinkingDurationMs(null);
     setCompactedInfo(null);
     turnStartRef.current = null;
     liveToolsRef.current = [];
+    liveWorkersRef.current = [];
   }, []);
 
   const addFiles = useCallback(async (files) => {
@@ -563,57 +671,61 @@ export function ChatWindow({
     addFiles(Array.from(e.dataTransfer.files || []));
   }, [addFiles]);
 
-  const sendPrompt = useCallback((rawText, promptAttachments = []) => {
-    if (!chatSendState({ input: rawText, attachments: promptAttachments, agent, isActive: phase !== 'idle' }).canSend) {
-      return;
-    }
-
-    const trimmed = rawText.trim();
-    const content = buildMessageContent(trimmed, promptAttachments);
-    const displayContent = trimmed || promptAttachments.map(a => `[${a.name}]`).join(' ');
-    const userMsg = { role: 'user', content: displayContent, timestamp: Date.now() };
-    const history = [...messages, userMsg];
-    setMessages(history);
-    setInput('');
-    if (inputRef.current) inputRef.current.style.height = 'auto';
-    setAttachments([]);
-    setPhase('streaming');
-    setStreamingText('');
-    setStreamingThinking('');
-    setLiveTools([]);
-    setStats(null);
-    setSessionSaveError(null);
-    setElapsedMs(0);
-    setThinkingDurationMs(null);
-    setCompactedInfo(null);
-    turnStartRef.current = Date.now();
-    liveToolsRef.current = [];
-
+  const bindRunSocket = useCallback((ws, { startFrame, initialSession = null }) => {
     let currentText = '';
     let currentTools = [];
     let currentThinking = '';
     let capturedThinkingMs = null;
     let priorText = '';
-
-    const ws = connect();
-
-    const wireMessages = [
-      ...history.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
-      { role: 'user', content },
-    ];
-    const startFrame = JSON.stringify({
-      type: 'chat',
-      model: agent.model,
-      messages: wireMessages,
-      sessionId: sessionId || undefined,
-      reasoning: showThinking,
-    });
-    if (ws.readyState === WebSocket.OPEN) ws.send(startFrame);
-    else ws.onopen = () => ws.send(startFrame);
-
     let finished = false;
+
+    const updateWorkers = (updater) => {
+      const next = updater(liveWorkersRef.current);
+      liveWorkersRef.current = next;
+      setLiveWorkers(next);
+    };
+
+    const upsertWorker = (jobId, seed) => {
+      updateWorkers(prev => {
+        const idx = prev.findIndex(w => w.jobId === jobId);
+        if (idx === -1) {
+          return [...prev, {
+            jobId,
+            parentCallId: null,
+            workerId: null,
+            agentId: null,
+            name: 'Coworker',
+            role: '',
+            avatarColor: '#d97706',
+            model: '',
+            task: '',
+            temporary: false,
+            created: false,
+            status: 'running',
+            phase: 'starting',
+            currentTool: null,
+            currentToolArgs: null,
+            subTools: [],
+            streamThinking: '',
+            streamText: '',
+            response: null,
+            error: null,
+            startedAt: Date.now(),
+            finishedAt: null,
+            durationMs: null,
+            ...seed,
+          }];
+        }
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...seed };
+        return next;
+      });
+    };
+
     const finalize = () => {
       finished = true;
+      attachedRef.current = false;
+      pendingReconnectRef.current = false;
       const finalText = [priorText, currentText].filter(Boolean).join('\n\n');
       const finalThinkingMs = capturedThinkingMs ?? (turnStartRef.current ? Date.now() - turnStartRef.current : null);
       commitStreamingText(finalText, currentTools, false, currentThinking, finalThinkingMs);
@@ -621,11 +733,78 @@ export function ChatWindow({
       disconnect();
     };
 
+    const sendFrame = () => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(startFrame);
+    };
+    if (ws.readyState === WebSocket.OPEN) sendFrame();
+    else ws.onopen = sendFrame;
+
     ws.onmessage = (e) => {
       let data;
       try {
         data = JSON.parse(e.data);
       } catch {
+        return;
+      }
+
+      if (data.type === 'run_snapshot') {
+        if (Array.isArray(data.messages) && data.messages.length > 0) {
+          setMessages(data.messages);
+        }
+        if (data.sessionId) setSessionId(data.sessionId);
+        priorText = data.priorText || '';
+        currentText = data.currentText || '';
+        currentThinking = data.streamingThinking || '';
+        capturedThinkingMs = data.thinkingDurationMs ?? null;
+        currentTools = Array.isArray(data.liveTools) ? [...data.liveTools] : [];
+        const workers = Array.isArray(data.liveWorkers) ? [...data.liveWorkers] : [];
+        liveToolsRef.current = currentTools;
+        liveWorkersRef.current = workers;
+        setLiveTools(currentTools);
+        setLiveWorkers(workers);
+        setStreamingText(data.streamingText || '');
+        setStreamingThinking(currentThinking);
+        setThinkingDurationMs(capturedThinkingMs);
+        setCompactedInfo(data.compactedInfo || null);
+        if (data.stats) setStats(data.stats);
+        setSessionSaveError(data.sessionSaveError || null);
+        const startedAt = data.startedAt || Date.now();
+        turnStartRef.current = startedAt;
+        const now = Date.now();
+        setNowMs(now);
+        setElapsedMs(Math.max(0, now - startedAt));
+        setPhase(data.phase || 'streaming');
+        if (workers.some(w => w.created)) {
+          useAgentStore.getState().fetchAgents();
+        }
+        return;
+      }
+
+      if (data.type === 'run_idle') {
+        finished = true;
+        attachedRef.current = false;
+        pendingReconnectRef.current = false;
+        setPhase('idle');
+        disconnect();
+        if (data.sessionId && (!initialSession || data.sessionId === initialSession)) {
+          api.getSession(agent.id, data.sessionId)
+            .then(sess => {
+              if (!sess?.messages || attachedRef.current) return;
+              setMessages(sess.messages.map(m => ({ ...m, timestamp: m.timestamp || Date.now() })));
+              setSessionId(data.sessionId);
+              onSessionSaved?.(data.sessionId);
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
+      if (data.type === 'run_other_session') {
+        finished = true;
+        attachedRef.current = false;
+        pendingReconnectRef.current = false;
+        setPhase('idle');
+        disconnect();
         return;
       }
 
@@ -659,7 +838,101 @@ export function ChatWindow({
         setLiveTools(currentTools);
         liveToolsRef.current = currentTools;
 
+        if (data.name === 'delegate_task' || data.name === 'spawn_specialist') {
+          const jobId = data.id || `${data.name}-${currentTools.length}`;
+          if (!liveWorkersRef.current.some(w => w.jobId === jobId)) {
+            upsertWorker(jobId, {
+              parentCallId: data.id ?? null,
+              name: data.args?.coworker || data.args?.role || 'Coworker',
+              role: data.args?.role || '',
+              task: data.args?.task || '',
+              temporary: false,
+            });
+          }
+        } else if (data.name === 'run_parallel' && Array.isArray(data.args?.assignments)) {
+          const parentId = data.id || `parallel-${currentTools.length}`;
+          data.args.assignments.forEach((spec, idx) => {
+            const jobId = `${parentId}:${idx}`;
+            if (!liveWorkersRef.current.some(w => w.jobId === jobId)) {
+              upsertWorker(jobId, {
+                parentCallId: parentId,
+                name: spec?.coworker || spec?.role || spec?.name || `Worker ${idx + 1}`,
+                role: spec?.role || spec?.name || '',
+                task: spec?.task || '',
+                temporary: false,
+              });
+            }
+          });
+        }
+
+      } else if (data.type === 'worker_start') {
+        if (data.created) {
+          useAgentStore.getState().fetchAgents();
+        }
+        if (data.jobId) {
+          upsertWorker(data.jobId, {
+            parentCallId: data.parentCallId ?? null,
+            workerId: data.workerId ?? null,
+            agentId: data.agentId ?? null,
+            name: data.name || 'Coworker',
+            role: data.role || '',
+            avatarColor: data.avatarColor || '#d97706',
+            model: data.model || '',
+            task: data.task || '',
+            temporary: false,
+            created: Boolean(data.created),
+            status: 'running',
+            phase: 'starting',
+            startedAt: data.startedAt || Date.now(),
+          });
+        }
+
+      } else if (data.type === 'token') {
+        if (data.delta) {
+          updateWorkers(prev => {
+            let idx = data.jobId ? prev.findIndex(w => w.jobId === data.jobId) : -1;
+            if (idx === -1 && data.subAgent) {
+              const runningMatches = prev.reduce((acc, w, i) => (w.status === 'running' && w.name === data.subAgent ? [...acc, i] : acc), []);
+              if (runningMatches.length === 1) idx = runningMatches[0];
+            }
+            if (idx === -1) return prev;
+            const next = [...prev];
+            const target = next[idx];
+            if (data.kind === 'thinking') {
+              next[idx] = { ...target, streamThinking: target.streamThinking + data.delta, phase: 'thinking' };
+            } else {
+              next[idx] = { ...target, streamText: target.streamText + data.delta, phase: 'writing' };
+            }
+            return next;
+          });
+        }
+
+      } else if (data.type === 'worker_done') {
+        if (data.jobId) {
+          updateWorkers(prev => prev.map(w => {
+            if (w.jobId !== data.jobId) return w;
+            const nextStatus = data.status || (data.error ? 'error' : 'done');
+            return {
+              ...w,
+              status: nextStatus,
+              phase: nextStatus,
+              currentTool: null,
+              currentToolArgs: null,
+              durationMs: data.durationMs ?? (w.startedAt ? Date.now() - w.startedAt : null),
+              finishedAt: Date.now(),
+              ...(data.response != null ? { response: data.response } : {}),
+              ...(data.error != null ? { error: data.error } : {}),
+            };
+          }));
+        }
+
       } else if (data.type === 'tool_result') {
+        if (
+          (data.name === 'hire_coworker' && data.result?.hired)
+          || (data.name === 'run_parallel' && Array.isArray(data.result?.results) && data.result.results.some(r => r.created))
+        ) {
+          useAgentStore.getState().fetchAgents();
+        }
         let matched = false;
         currentTools = liveToolsRef.current.map(t => {
           if (matched || t.status !== 'pending' || t.subAgent) return t;
@@ -671,13 +944,91 @@ export function ChatWindow({
         setLiveTools(currentTools);
         liveToolsRef.current = currentTools;
 
+        if (data.name === 'delegate_task' || data.name === 'spawn_specialist') {
+          updateWorkers(prev => prev.map(w => {
+            const match = data.id != null ? (w.jobId === data.id || w.parentCallId === data.id) : false;
+            if (!match || w.status !== 'running') return w;
+            const isErr = Boolean(data.result?.error);
+            return {
+              ...w,
+              name: data.result?.name || w.name,
+              status: isErr ? 'error' : 'done',
+              phase: isErr ? 'error' : 'done',
+              currentTool: null,
+              currentToolArgs: null,
+              durationMs: w.durationMs ?? (w.startedAt ? Date.now() - w.startedAt : null),
+              finishedAt: Date.now(),
+              ...(data.result?.response != null ? { response: data.result.response } : {}),
+              ...(data.result?.error != null ? { error: data.result.error } : {}),
+            };
+          }));
+        } else if (data.name === 'run_parallel' && Array.isArray(data.result?.results)) {
+          const byJob = new Map();
+          data.result.results.forEach((r, idx) => {
+            const key = r.jobId || (data.id ? `${data.id}:${idx}` : null);
+            if (key) byJob.set(key, r);
+          });
+          updateWorkers(prev => prev.map(w => {
+            const r = byJob.get(w.jobId);
+            if (!r || w.status !== 'running') return w;
+            const isErr = Boolean(r.error) || r.status === 'error';
+            return {
+              ...w,
+              name: r.name || w.name,
+              status: isErr ? 'error' : 'done',
+              phase: isErr ? 'error' : 'done',
+              currentTool: null,
+              currentToolArgs: null,
+              durationMs: r.durationMs ?? w.durationMs ?? (w.startedAt ? Date.now() - w.startedAt : null),
+              finishedAt: Date.now(),
+              ...(r.response != null ? { response: r.response } : {}),
+              ...(r.error != null ? { error: r.error } : {}),
+            };
+          }));
+        }
+
       } else if (data.type === 'sub_tool_call') {
+        if (data.jobId && liveWorkersRef.current.some(w => w.jobId === data.jobId)) {
+          updateWorkers(prev => prev.map(w => {
+            if (w.jobId !== data.jobId) return w;
+            return {
+              ...w,
+              phase: 'tool',
+              currentTool: data.name,
+              currentToolArgs: data.args || null,
+              subTools: [...w.subTools, { id: data.id ?? null, name: data.name, args: data.args, result: null, status: 'pending' }],
+            };
+          }));
+          return;
+        }
         const entry = { name: data.name, args: data.args, result: null, status: 'pending', subAgent: data.subAgent };
         currentTools = [...liveToolsRef.current, entry];
         setLiveTools(currentTools);
         liveToolsRef.current = currentTools;
 
       } else if (data.type === 'sub_tool_result') {
+        if (data.jobId && liveWorkersRef.current.some(w => w.jobId === data.jobId)) {
+          updateWorkers(prev => prev.map(w => {
+            if (w.jobId !== data.jobId) return w;
+            let resolvedOne = false;
+            const subTools = w.subTools.map(st => {
+              if (resolvedOne || st.status !== 'pending') return st;
+              const match = data.id != null ? st.id === data.id : st.name === data.name;
+              if (!match) return st;
+              resolvedOne = true;
+              return { ...st, result: data.result, status: data.result?.error ? 'error' : 'done' };
+            });
+            const stillPending = [...subTools].reverse().find(st => st.status === 'pending');
+            return {
+              ...w,
+              subTools,
+              phase: stillPending ? 'tool' : (w.status === 'running' ? 'thinking' : w.phase),
+              currentTool: stillPending?.name || null,
+              currentToolArgs: stillPending?.args || null,
+            };
+          }));
+          return;
+        }
         currentTools = liveToolsRef.current.map(t =>
           t.name === data.name && t.status === 'pending' && t.subAgent === data.subAgent
             ? { ...t, result: data.result, status: data.result?.error ? 'error' : 'done' }
@@ -700,6 +1051,8 @@ export function ChatWindow({
       } else if (data.type === 'done') {
         setOllamaDown(false);
         finished = true;
+        attachedRef.current = false;
+        pendingReconnectRef.current = false;
         const finalText = [priorText, currentText].filter(Boolean).join('\n\n');
         const finalThinkingMs = capturedThinkingMs ?? (turnStartRef.current ? Date.now() - turnStartRef.current : null);
         commitStreamingText(finalText, currentTools, data.truncated, currentThinking, finalThinkingMs);
@@ -711,6 +1064,7 @@ export function ChatWindow({
         disconnect();
 
       } else if (data.type === 'stopped') {
+        currentTools = currentTools.map((tool, i) => stoppedTool(tool, i, liveWorkersRef.current));
         if (data.sessionId) {
           setSessionId(data.sessionId);
           onSessionSaved?.(data.sessionId);
@@ -728,6 +1082,7 @@ export function ChatWindow({
     };
 
     ws.onerror = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setOllamaDown(true);
       toast.error('Connection failed — is Ollama running?');
       finalize();
@@ -735,10 +1090,99 @@ export function ChatWindow({
 
     ws.onclose = () => {
       if (finished) return;
+      // If the browser tab was backgrounded when the socket dropped, keep the
+      // current UI intact and automatically re-attach once the tab is visible.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        pendingReconnectRef.current = true;
+        attachedRef.current = false;
+        return;
+      }
       toast.error('Connection to Hive closed unexpectedly');
       finalize();
     };
-  }, [messages, phase, agent, sessionId, showThinking, connect, disconnect, commitStreamingText, onSessionSaved]);
+  }, [agent.id, commitStreamingText, disconnect, onSessionSaved]);
+
+  const attachToActiveRun = useCallback(() => {
+    if (attachedRef.current) return;
+    attachedRef.current = true;
+    const ws = connect();
+    const attachFrame = JSON.stringify({
+      type: 'attach',
+      ...(lockToSession && sessionId ? { sessionId } : {}),
+    });
+    bindRunSocket(ws, { startFrame: attachFrame, initialSession: sessionId });
+  }, [connect, lockToSession, sessionId, bindRunSocket]);
+
+  // Automatically re-attach when returning to an agent that has a background run in progress.
+  useEffect(() => {
+    if (phase !== 'idle' || initialPrompt || attachedRef.current || !activeChat) return;
+    if (lockToSession && sessionId !== activeChat) return;
+    attachToActiveRun();
+  }, [agent.id, phase, initialPrompt, activeChat, lockToSession, sessionId, attachToActiveRun]);
+
+  // Re-attach cleanly when returning to a browser tab whose socket dropped while hidden.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (pendingReconnectRef.current) {
+        pendingReconnectRef.current = false;
+        disconnect();
+        attachToActiveRun();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [disconnect, attachToActiveRun]);
+
+  const sendPrompt = useCallback((rawText, promptAttachments = []) => {
+    if (!chatSendState({ input: rawText, attachments: promptAttachments, agent, isActive: phase !== 'idle' }).canSend) {
+      return;
+    }
+
+    if (activeChat) {
+      toast.error('Wait for the current response to finish or stop it before sending another message.');
+      return;
+    }
+    const trimmed = rawText.trim();
+    const content = buildMessageContent(trimmed, promptAttachments);
+    const displayContent = trimmed || promptAttachments.map(a => `[${a.name}]`).join(' ');
+    const userMsg = { role: 'user', content: displayContent, timestamp: Date.now() };
+    const history = [...messages, userMsg];
+    setMessages(history);
+    setInput('');
+    if (inputRef.current) inputRef.current.style.height = 'auto';
+    setAttachments([]);
+    setPhase('streaming');
+    setStreamingText('');
+    setStreamingThinking('');
+    setLiveTools([]);
+    setLiveWorkers([]);
+    setStats(null);
+    setSessionSaveError(null);
+    setElapsedMs(0);
+    setNowMs(Date.now());
+    setThinkingDurationMs(null);
+    setCompactedInfo(null);
+    turnStartRef.current = Date.now();
+    liveToolsRef.current = [];
+    liveWorkersRef.current = [];
+    attachedRef.current = true;
+
+    const ws = connect();
+    const wireMessages = [
+      ...history.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
+      { role: 'user', content },
+    ];
+    const startFrame = JSON.stringify({
+      type: 'chat',
+      model: agent.model,
+      messages: wireMessages,
+      sessionId: sessionId || undefined,
+      reasoning: showThinking,
+    });
+    bindRunSocket(ws, { startFrame, initialSession: sessionId });
+  }, [messages, phase, agent, sessionId, showThinking, connect, bindRunSocket, activeChat]);
 
   const handleSend = useCallback(() => {
     sendPrompt(input, attachments);
@@ -748,9 +1192,16 @@ export function ChatWindow({
   useEffect(() => {
     if (!initialPrompt || !agent.model) return;
     if (consumedInitialRef.current === initialPrompt) return;
-    consumedInitialRef.current = initialPrompt;
-    sendPrompt(initialPrompt, []);
-    onInitialPromptConsumed?.();
+    // StrictMode tears down the first socket before it can open. Wait until
+    // the mount survives cleanup before consuming the Home prompt.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      consumedInitialRef.current = initialPrompt;
+      sendPrompt(initialPrompt, []);
+      onInitialPromptConsumed?.();
+    });
+    return () => { cancelled = true; };
   }, [initialPrompt, agent.model, sendPrompt, onInitialPromptConsumed]);
 
   const handleStop = useCallback(() => {
@@ -815,7 +1266,11 @@ export function ChatWindow({
                   </div>
                 )}
 
-                {agent.tools?.length > 0 && (
+                {agent.id === CHIEF_ID ? (
+                  <p className="text-xs text-gray-500 mt-3">
+                    Existing coworkers use their own models. New coworkers I spin up inherit mine and stay on your team.
+                  </p>
+                ) : agent.tools?.length > 0 && (
                   <p className="text-xs text-blue-400 mt-3 flex items-center justify-center gap-1.5">
                     <Wrench size={11} /> {agent.tools.length} tool group{agent.tools.length === 1 ? '' : 's'} enabled
                   </p>
@@ -855,18 +1310,24 @@ export function ChatWindow({
               elapsedMs={elapsedMs}
               thinkingDurationMs={thinkingDurationMs}
               liveTools={liveTools}
+              liveWorkers={liveWorkers}
               compactedInfo={compactedInfo}
               thinkingEnabled={showThinking}
             />
           )}
 
-          {/* Live tool calls — stay visible across tool AND subsequent streaming rounds */}
-          {(phase === 'streaming' || phase === 'tools') && liveTools.length > 0 && (
+          {/* Real-time parallel team activity board */}
+          {(phase === 'streaming' || phase === 'tools') && liveWorkers.length > 0 && (
+            <LiveTeamBoard workers={liveWorkers} now={nowMs} />
+          )}
+
+          {/* Non-worker live tool calls — stay visible across tool AND subsequent streaming rounds */}
+          {(phase === 'streaming' || phase === 'tools') && liveTools.some(tc => !isWorkerTool(tc.name)) && (
             <div className="flex gap-3">
               <div className="w-7 flex-shrink-0" />
               <div className="flex-1 flex flex-col gap-1">
-                {liveTools.map((tc, i) => (
-                  <ActiveToolCall key={i} {...tc} />
+                {liveTools.filter(tc => !isWorkerTool(tc.name)).map((tc, i) => (
+                  <ActiveToolCall key={tc.id || i} {...tc} />
                 ))}
               </div>
             </div>

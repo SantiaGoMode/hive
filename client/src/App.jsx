@@ -31,7 +31,7 @@ function FirstRunRedirect() {
   useEffect(() => {
     if (location.pathname === '/setup') return;
     let cancelled = false;
-    Promise.all([api.getAgents(), api.getSetupStatus()])
+    Promise.all([api.getAgents(), api.getSetupSummary()])
       .then(([agents, setupStatus]) => {
         if (!cancelled && needsSetup({ setupStatus, agents })) {
           navigate('/setup', { replace: true });

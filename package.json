@@ -1,6 +1,6 @@
 {
   "name": "hive",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -13,7 +13,8 @@
     "eval": "node scripts/eval-harness.js",
     "lint:server": "eslint server",
     "db:restore": "node scripts/restore-database-backup.js",
-    "lint": "npm run lint:server && npm run lint --prefix client"
+    "lint": "npm run lint:server && npm run lint --prefix client",
+    "test:stress": "npm run build && node scripts/stress-e2e.js"
   },
   "keywords": [],
   "author": "",
@@ -42,6 +43,7 @@
     "concurrently": "^9.2.4",
     "eslint": "^9.39.4",
     "globals": "^17.4.0",
+    "playwright-core": "1.62.1",
     "supertest": "^7.2.2"
   }
 }

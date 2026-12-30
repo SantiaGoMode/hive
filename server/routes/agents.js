@@ -2,7 +2,9 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
-const { listAgents, readAgent, writeAgent, deleteAgent } = require('../lib/agentParser');
+const { chiefProfile } = require('../lib/chiefOfStaff');
+const { z } = require('zod');
+const { CHIEF_ID, ensureChief, listAgents, readAgent, writeAgent, deleteAgent } = require('../lib/agentParser');
 const { listSessions } = require('../lib/sessionReader');
 const db = require('../db');
 const activity = require('../lib/activityTracker');
@@ -12,8 +14,8 @@ router.get('/', (req, res) => {
   res.json(listAgents());
 });
 
-// SSE stream: sends {agentId, status:'streaming'|'idle'} events.
-// On connect, immediately sends current active set so client is in sync.
+// SSE stream: sends {agentId, status:'streaming'|'idle'} and live delegated job events.
+// On connect, immediately sends a full snapshot so reconnecting clients stay in sync.
 router.get('/activity', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -21,9 +23,7 @@ router.get('/activity', (req, res) => {
   res.flushHeaders();
 
   // Send current state immediately
-  for (const agentId of activity.getActive()) {
-    res.write(`data: ${JSON.stringify({ agentId, status: 'streaming' })}\n\n`);
-  }
+  res.write(`data: ${JSON.stringify(activity.snapshot())}\n\n`);
 
   activity.addListener(res);
   req.on('close', () => activity.removeListener(res));
@@ -33,6 +33,12 @@ router.get('/:id', (req, res) => {
   const agent = readAgent(req.params.id);
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
   res.json(agent);
+});
+
+// Provision once on first use. Reopening the chief preserves the user's
+// chosen model, profile, memory and chat history.
+router.post('/' + CHIEF_ID, validateBody(z.object({ model: z.string().trim().min(1).max(200) })), (req, res) => {
+  res.json(ensureChief(chiefProfile(req.body.model)));
 });
 
 router.post('/', validateBody(createAgentSchema), (req, res) => {
@@ -56,6 +62,7 @@ router.put('/:id', validateBody(updateAgentSchema), (req, res) => {
 });
 
 router.delete('/:id', (req, res) => {
+  if (req.params.id === CHIEF_ID) return res.status(409).json({ error: 'Chief of Staff is built into the workspace.' });
   const existing = readAgent(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Agent not found' });
   try {

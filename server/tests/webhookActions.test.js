@@ -8,7 +8,7 @@ const {
   triggerWebhookActions,
 } = require('../lib/webhookActions');
 
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const { waitForRun } = require('./helpers/waitForRun');
 
 describe('webhook automatic actions', () => {
   it('normalizes pipeline and agent actions while preserving disabled rules', () => {
@@ -82,8 +82,8 @@ describe('webhook automatic actions', () => {
     assert.ok(durableJob, 'webhook action is represented by a durable automation job');
     assert.equal(JSON.parse(durableJob.policy).source, 'webhook');
 
-    await sleep(25);
-    const finished = db.prepare('SELECT * FROM webhook_action_runs WHERE id=?').get(runIds[0]);
+    const readRun = db.prepare('SELECT * FROM webhook_action_runs WHERE id=?');
+    const finished = await waitForRun(() => readRun.get(runIds[0]));
     assert.equal(finished.status, 'error');
     assert.match(finished.error, /Pipeline not found/);
     db.prepare('DELETE FROM automation_jobs WHERE source_ref=?').run(runIds[0]);

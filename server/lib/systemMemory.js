@@ -1,5 +1,7 @@
 const os = require('os');
-const { execFileSync } = require('child_process');
+const { execFile } = require('child_process');
+const { promisify } = require('node:util');
+const readStats = promisify(execFile);
 const { logSwallowed } = require('./logSwallowed');
 
 function parseVmStat(output) {
@@ -54,14 +56,20 @@ function nodeMemory() {
   };
 }
 
+let sample;
 function getSystemMemory() {
-  if (process.platform === 'darwin') {
-    try {
-      const output = execFileSync('vm_stat', { encoding: 'utf8', timeout: 1500 });
-      return memoryFromVmStat(output, os.totalmem());
-    } catch (e) { logSwallowed('systemMemory:vmStat', e); }
+  if (process.platform !== 'darwin') return Promise.resolve(nodeMemory());
+  // All dashboards share one asynchronous sample per second.
+  if (!sample) {
+    sample = readStats('vm_stat', { encoding: 'utf8', timeout: 1500 })
+      .then(({ stdout }) => memoryFromVmStat(stdout))
+      .catch(e => {
+        logSwallowed('systemMemory:vmStat', e);
+        return nodeMemory();
+      })
+      .finally(() => setTimeout(() => { sample = null; }, 1000).unref());
   }
-  return nodeMemory();
+  return sample;
 }
 
 module.exports = { getSystemMemory, memoryFromVmStat, parseVmStat, nodeMemory };

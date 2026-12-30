@@ -11,7 +11,7 @@ const colonyRunner = require('../lib/colonyRunner');
 const scheduler = require('../lib/scheduler');
 const schedulerLifecycle = require('../lib/schedulerLifecycle');
 const setupStatus = require('../lib/setupStatus');
-const { invalidateSettingsCache } = require('../lib/config');
+const { getSetting, invalidateSettingsCache } = require('../lib/config');
 const databaseMaintenance = require('../lib/databaseMaintenance');
 const { buildDiagnostics } = require('../lib/diagnostics');
 const automationJobs = require('../lib/automationJobs');
@@ -24,7 +24,7 @@ function safe(fn, fallback = null) {
 
 // GET /api/system/status — RAM + running Ollama models
 router.get('/status', async (req, res) => {
-  const memory = getSystemMemory();
+  const memory = await getSystemMemory();
 
   let models = [];
   let ollamaReachable = false;
@@ -47,6 +47,18 @@ router.get('/status', async (req, res) => {
   });
 });
 
+// Coalesce overlapping dashboards without reusing results across settings changes.
+const activeProbes = new Map();
+function probeLoadedModels(url) {
+  if (!activeProbes.has(url)) {
+    const probe = fetch(url, { signal: AbortSignal.timeout(2000) })
+      .then(r => r.ok ? r.json() : null)
+      .finally(() => activeProbes.delete(url));
+    activeProbes.set(url, probe);
+  }
+  return activeProbes.get(url);
+}
+
 // GET /api/system/metrics — operational snapshot for the health dashboard (#7).
 // Cheap and non-hanging: a short Ollama probe, background-task counts, and
 // recent warnings/errors from the logger ring buffer. Each source is guarded so
@@ -56,9 +68,9 @@ router.get('/metrics', async (req, res) => {
   let loadedModels = 0;
   let loadedModelDetails = [];
   try {
-    const r = await fetch(ollamaApiUrl('ps'), { signal: AbortSignal.timeout(2000) });
-    if (r.ok) {
-      const models = (await r.json()).models || [];
+    const data = await probeLoadedModels(ollamaApiUrl('ps'));
+    if (data) {
+      const models = data.models || [];
       loadedModels = models.length;
       loadedModelDetails = models.map(m => ({
         name: m.name,
@@ -78,7 +90,7 @@ router.get('/metrics', async (req, res) => {
     pid: process.pid,
     node_version: process.version,
     hive_version: safe(() => require('../../package.json').version, null),
-    memory: safe(() => getSystemMemory(), null),
+    memory: await getSystemMemory(),
     active_colony_runs: safe(() => colonyRunner.activeRunCount(), null),
     active_pipeline_runs: safe(() => require('../lib/pipelineRunner').activeRunCount(), null),
     automation_queue: safe(() => ({
@@ -96,6 +108,11 @@ router.get('/metrics', async (req, res) => {
 // GET /api/system/setup — aggregated dependency snapshot for the first-run
 // setup wizard: Ollama, Docker, CLI tools, provider keys.
 router.get('/setup', async (req, res) => {
+  // Ordinary page loads need only the first-run flag. Reserve CLI, Docker
+  // and model probes for the wizard itself.
+  if (req.query.summary === '1') {
+    return res.json({ setup_completed: getSetting('setup_completed') === 'true' });
+  }
   res.json(await setupStatus.getSetupStatus());
 });
 

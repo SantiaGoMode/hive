@@ -74,6 +74,7 @@ async function req(method, path, body) {
 export const api = {
   // Agents
   getAgents: () => req('GET', '/agents'),
+  ensureChief: (model) => req('POST', '/agents/chief-of-staff', { model }),
   getAgent: (id) => req('GET', `/agents/${id}`),
   createAgent: (data) => req('POST', '/agents', data),
   updateAgent: (id, data) => req('PUT', `/agents/${id}`, data),
@@ -265,6 +266,7 @@ export const api = {
 
   // First-run setup wizard
   getSetupStatus: () => req('GET', '/system/setup'),
+  getSetupSummary: () => req('GET', '/system/setup?summary=1'),
   completeSetup: () => req('POST', '/system/setup/complete'),
 
   // Sandbox
@@ -297,6 +299,7 @@ export const api = {
 // Derive ws/wss from the page protocol — a hardcoded ws:// is blocked as
 // mixed content when the app is served over HTTPS (e.g. via ngrok).
 export const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/chat`;
+export const ACTIVITY_WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/activity`;
 export const ROOM_WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/room`;
 export function buildWebSocketUrl(agentId) {
   return `${WS_URL}/${agentId}`;

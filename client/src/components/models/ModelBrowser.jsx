@@ -215,7 +215,16 @@ export function ModelBrowser({ onPullComplete }) {
                     </div>
                   </div>
                   <p className="text-xs text-gray-500 leading-relaxed">{model.description}</p>
-                  <div className="flex items-center justify-between gap-2">
+                  {Array.isArray(model.capabilities) && model.capabilities.length > 0 && (
+                    <div className="flex flex-wrap gap-1 -mt-1">
+                      {capabilityBadges(model).map(b => (
+                        <span key={b.key} title={b.hint}>
+                          <Badge color={b.color}>{b.label}</Badge>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 mt-auto">
                     <span className="text-[11px] text-gray-600" title={model.fitReason}>{model.family} · {model.sizeLabel} · ~{model.estimatedRamGb} GB RAM</span>
                     <Button
                       size="sm"
@@ -241,7 +250,7 @@ export function ModelBrowser({ onPullComplete }) {
           <Input
             value={pullName}
             onChange={e => setPullName(e.target.value)}
-            placeholder="e.g. llama3:8b, mistral, phi3"
+            placeholder="e.g. gemma4:12b, gpt-oss:20b, devstral, llama3.3"
             className="flex-1"
             onKeyDown={e => e.key === 'Enter' && handlePull()}
           />

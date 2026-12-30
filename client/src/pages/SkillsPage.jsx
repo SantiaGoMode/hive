@@ -9,6 +9,7 @@ import { Input, Textarea } from '../components/ui/Input';
 import { Modal } from '../components/ui/Modal';
 import { MarkdownContent } from '../components/MarkdownContent';
 import { toast } from '../stores/toastStore';
+import { useAgentStore } from '../stores/agentStore';
 import { cn } from '../lib/utils';
 import { McpServersSection } from '../components/mcp/McpServersSection';
 
@@ -125,8 +126,8 @@ function SkillModal({ open, skill, onClose, onSave }) {
   return (
     <Modal open onClose={onClose} title={skill ? `Edit: ${skill.name}` : 'New Skill'} size="xl">
       <p className="text-xs text-gray-500 -mt-2 mb-3">
-        A skill's full content — summary, instructions, and templates — is injected into the
-        system prompt of every agent or staff member it's assigned to.
+        Coworkers see the skill name and summary in chat and load the instructions
+        and templates when needed. Renaming a skill keeps existing assignments.
       </p>
       <div className="flex flex-col gap-4 overflow-y-auto max-h-[65vh] pr-1">
         <Input label="Name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. API design review" />
@@ -251,6 +252,7 @@ function SkillsCatalogSection() {
     try {
       if (editing) {
         await api.updateSkill(editing.id, data);
+        if (editing.name !== data.name) useAgentStore.getState().fetchAgents();
         toast.success('Skill updated');
       } else {
         await api.createSkill(data);
@@ -285,7 +287,7 @@ function SkillsCatalogSection() {
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
             {skills.length === 0
-              ? 'Skills bundle instructions and reusable templates, injected into the prompts of assigned agents and staff'
+              ? 'Skills bundle instructions and reusable templates for coworkers and staff'
               : `${skills.length} skill${skills.length === 1 ? '' : 's'} defined`}
           </p>
         </div>
@@ -300,7 +302,7 @@ function SkillsCatalogSection() {
           <p className="text-sm text-gray-400 font-medium">No skills defined yet</p>
           <p className="text-xs text-gray-600 mt-1 max-w-sm mx-auto">
             A skill carries a summary, working instructions, and reusable templates (code, tables, procedures).
-            Assign it to agents (in the agent editor) or staff and its full content is injected into their prompt.
+            Assign it to coworkers in the coworker editor or to staff in their profiles.
           </p>
         </div>
       ) : (
