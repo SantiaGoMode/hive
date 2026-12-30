@@ -13,7 +13,7 @@ const { runAgentLoop } = require('./agentLoop');
 const { resolveContextBudget } = require('./contextManager');
 const { runRoomChatTurn } = require('./rooms');
 
-const MAX_TOOL_ROUNDS = 10;
+const MAX_TOOL_ROUNDS = 25;
 
 // Collaborators for runChatLoop — overridable via `deps` in unit tests so the
 // loop can be exercised directly without a real DB, MCP manager, or model.
@@ -183,7 +183,7 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
       signal: ctrl.signal,
       contextBudget: resolvedCtx,
       enableCompaction: true,
-      gracefulWrapUp: false,
+      gracefulWrapUp: true,
       nudgeOnEmpty: false,
       enableLoopBreakers: true,
       grindingHaltThreshold: Infinity,
@@ -222,7 +222,11 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
       },
     });
 
-    if (outcome.finishReason === 'max_rounds') {
+    if (outcome.finishReason === 'max_rounds' && !outcome.text) {
+      try {
+        const saveable = buildSaveableMessages(outcome.messages);
+        if (saveable.length > 0) saveSession(agentId, activeSessionId, saveable);
+      } catch { /* best-effort save of completed tool steps */ }
       if (ws.readyState === ws.OPEN) {
         ws.send(JSON.stringify({
           type: 'error',
@@ -266,7 +270,21 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
     }
   } catch (err) {
     if (err.name === 'AbortError') {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'stopped' }));
+      let savedPartial = false;
+      const partial = Array.isArray(err.partialTranscript) ? err.partialTranscript : null;
+      const hasAssistantProgress = partial && partial.length > initialMessages.length;
+      if (hasAssistantProgress) {
+        try {
+          saveSession(agentId, activeSessionId, buildSaveableMessages(partial));
+          savedPartial = true;
+        } catch { /* ignore save error on manual abort */ }
+      }
+      if (ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'stopped',
+          ...(savedPartial ? { sessionId: activeSessionId } : {}),
+        }));
+      }
     } else {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'error', message: err.message }));
     }

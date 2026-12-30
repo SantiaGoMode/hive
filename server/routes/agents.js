@@ -119,18 +119,23 @@ router.get('/:id/stats', (req, res) => {
   let tpsCount = 0;
   try {
     const rows = db.prepare(`
-      SELECT tool_calls_json, stats_json
+      SELECT content, tool_calls_json, stats_json
       FROM chat_messages
       WHERE agent_id = ? AND role = 'assistant'
     `).all(id);
-    dmReplies = rows.length;
     for (const r of rows) {
+      let hasToolCalls = false;
       if (r.tool_calls_json) {
         try {
           const parsed = JSON.parse(r.tool_calls_json);
-          if (Array.isArray(parsed)) dmToolCalls += parsed.length;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            dmToolCalls += parsed.length;
+            hasToolCalls = true;
+          }
         } catch { /* ignore */ }
       }
+      // Count final assistant replies — not intermediate tool-calling steps.
+      if (!hasToolCalls) dmReplies += 1;
       if (r.stats_json) {
         try {
           const st = JSON.parse(r.stats_json);
@@ -139,6 +144,7 @@ router.get('/:id/stats', (req, res) => {
         } catch { /* ignore */ }
       }
     }
+    if (dmReplies === 0 && rows.length > 0) dmReplies = 1;
   } catch { /* ignore */ }
 
   let roomReplies = 0;
@@ -176,8 +182,12 @@ router.get('/:id/stats', (req, res) => {
     schedulesCount = row?.n || 0;
   } catch { /* ignore */ }
 
+  const latestSessionMs = dmSessions[0]?.modified_at || null;
+  const lastActive = agent.last_active || (latestSessionMs ? new Date(latestSessionMs).toISOString() : null);
+
   res.json({
     agent_id: id,
+    last_active: lastActive,
     total_sessions: Math.max(dmSessions.length, dmStats.session_count || 0),
     total_replies: dmReplies + roomReplies,
     dm_replies: dmReplies,

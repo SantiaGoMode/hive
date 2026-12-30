@@ -258,6 +258,45 @@ describe('runChatLoop — error & abort branches', () => {
     assert.equal(ws._abortCtrl, null);
   });
 
+  it('saves partial progress and emits sessionId when aborted after streaming tokens', async () => {
+    const { deps, calls } = makeDeps({
+      streamChat: () => (async function* () {
+        yield { type: 'content', delta: 'Partial answer before stop' };
+        const e = new Error('aborted');
+        e.name = 'AbortError';
+        throw e;
+      })(),
+    });
+    const ws = makeWs();
+    await runChatLoop(ws, 'a1', USER, 'llama', 'sess-partial', deps);
+    assert.equal(calls.saveSession.length, 1);
+    assert.equal(calls.saveSession[0].sid, 'sess-partial');
+    assert.ok(calls.saveSession[0].saveable.some(m => m.role === 'assistant' && m.content.includes('Partial answer')));
+    assert.equal(ws.ofType('stopped')[0].sessionId, 'sess-partial');
+  });
+
+  it('gracefully wraps up and saves session when MAX_TOOL_ROUNDS finishes with summary text', async () => {
+    let callCount = 0;
+    const { deps, calls } = makeDeps({
+      streamChat: (_model, { tools }) => (async function* () {
+        callCount++;
+        if (tools && tools.length > 0) {
+          yield { type: 'tool_call', call: { id: `c${callCount}`, function: { name: 'noop', arguments: { n: callCount } } } };
+          yield { type: 'done', reason: 'tool_calls' };
+        } else {
+          yield { type: 'content', delta: 'Summary of completed work.' };
+          yield { type: 'done', reason: 'stop', stats: { output_tokens: 12, tps: 30 } };
+        }
+      })(),
+    });
+    const ws = makeWs();
+    await runChatLoop(ws, 'a1', USER, 'llama', 'sess-wrap', deps);
+    assert.equal(ws.ofType('error').length, 0);
+    assert.equal(ws.ofType('done').length, 1);
+    assert.equal(ws.ofType('done')[0].sessionId, 'sess-wrap');
+    assert.equal(calls.saveSession.length, 1);
+  });
+
   it('sends {type:error} with the message on a generic failure', async () => {
     const { deps, calls } = makeDeps({
       streamChat: () => (async function* () { throw new Error('model exploded'); })(),

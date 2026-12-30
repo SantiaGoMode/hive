@@ -6,13 +6,16 @@ const sandbox  = require('../lib/sandbox');
 function sendSandboxError(res, error) {
   if (/inside|relative|invalid|agent id/i.test(error.message)) return res.status(403).json({ error: 'forbidden' });
   if (/not found/i.test(error.message)) return res.status(404).json({ error: 'not found' });
+  if (/docker is not available|not running/i.test(error.message)) {
+    return res.status(503).json({ error: error.message, code: 'DOCKER_UNAVAILABLE' });
+  }
   return res.status(500).json({ error: error.message });
 }
 
-// GET /api/sandbox/:agentId — container status + port map
-router.get('/:agentId', (req, res) => {
+// GET /api/sandbox/:agentId — container status + port map (non-blocking)
+router.get('/:agentId', async (req, res) => {
   try {
-    res.json(sandbox.getStatus(req.params.agentId));
+    res.json(await sandbox.getStatusAsync(req.params.agentId));
   } catch (e) {
     sendSandboxError(res, e);
   }
@@ -22,7 +25,7 @@ router.get('/:agentId', (req, res) => {
 router.post('/:agentId/start', async (req, res) => {
   try {
     await sandbox.ensureContainer(req.params.agentId);
-    res.json({ success: true, ...sandbox.getStatus(req.params.agentId) });
+    res.json({ success: true, ...(await sandbox.getStatusAsync(req.params.agentId)) });
   } catch (e) {
     sendSandboxError(res, e);
   }

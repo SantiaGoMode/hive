@@ -92,7 +92,7 @@ function ScheduleEditor({ schedule, agents, pipelines, teams, onSave, onClose })
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (target === 'agent' && !form.agent_id) { setError('Select an agent'); return; }
+    if (target === 'agent' && !form.agent_id) { setError('Select a coworker'); return; }
     if (target === 'pipeline' && !form.pipeline_id) { setError('Select a pipeline'); return; }
     if (target === 'team' && !form.team_id) { setError('Select a colony team'); return; }
     if (!form.label.trim()) { setError('Label is required'); return; }

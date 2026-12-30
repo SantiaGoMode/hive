@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Plus, Search, ChevronRight, ChevronDown, MessageSquare,
@@ -26,8 +26,10 @@ export function CoworkerSidebar({ onCollapse }) {
   const [sessionsByAgent, setSessionsByAgent] = useState({});
   const [loadingSessions, setLoadingSessions] = useState({});
   const [editorOpen, setEditorOpen] = useState(false);
+  const [customInit, setCustomInit] = useState(null);
   const [hireOpen, setHireOpen] = useState(false);
   const [roomModalOpen, setRoomModalOpen] = useState(false);
+  const fetchedAgentsRef = useRef(false);
 
   const activeAgentMatch = location.pathname.match(/^\/chat\/([^/]+)/);
   const activeAgentId = activeAgentMatch ? activeAgentMatch[1] : null;
@@ -36,7 +38,9 @@ export function CoworkerSidebar({ onCollapse }) {
   const activeSessionId = location.state?.sessionId || null;
 
   useEffect(() => {
+    if (fetchedAgentsRef.current) return;
     if (agents.length === 0 && !loading) {
+      fetchedAgentsRef.current = true;
       fetchAgents();
     }
   }, [agents.length, loading, fetchAgents]);
@@ -57,14 +61,15 @@ export function CoworkerSidebar({ onCollapse }) {
     }
   }, []);
 
-  // Auto-expand active coworker's recent chats when navigating into a chat.
+  // Auto-expand active coworker's recent chats when navigating into an existing coworker.
   useEffect(() => {
     if (!activeAgentId) return;
+    if (!agents.some(a => a.id === activeAgentId)) return;
     setExpanded(prev => (prev[activeAgentId] ? prev : { ...prev, [activeAgentId]: true }));
     if (!sessionsByAgent[activeAgentId]) {
       loadSessions(activeAgentId);
     }
-  }, [activeAgentId, sessionsByAgent, loadSessions]);
+  }, [activeAgentId, agents, sessionsByAgent, loadSessions]);
 
   // Refresh a coworker's thread list whenever ChatPage saves/updates a session.
   useEffect(() => {
@@ -389,15 +394,19 @@ export function CoworkerSidebar({ onCollapse }) {
 
       <AgentEditor
         open={editorOpen}
-        onClose={() => { setEditorOpen(false); fetchAgents(); }}
+        onClose={() => { setEditorOpen(false); setCustomInit(null); fetchAgents(); }}
         agent={null}
+        initialValues={customInit}
       />
 
       <HireCoworkerModal
         open={hireOpen}
         onClose={() => setHireOpen(false)}
         onHired={(agent) => { if (agent?.id) navigate(`/chat/${agent.id}`); }}
-        onCustom={() => setEditorOpen(true)}
+        onCustom={(model) => {
+          setCustomInit(model ? { model } : null);
+          setEditorOpen(true);
+        }}
       />
 
       <RoomEditorModal

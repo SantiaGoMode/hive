@@ -132,6 +132,13 @@ function writeAgent(id, data) {
 function deleteAgent(id) {
   const agent = readAgent(id);
   db.prepare('DELETE FROM agents WHERE id = ?').run(id);
+  // Best-effort cleanup of any associated sandbox container so deletions don't leak containers.
+  try {
+    const sandbox = require('./sandbox');
+    if (typeof sandbox.cleanupContainerAsync === 'function') {
+      sandbox.cleanupContainerAsync(id).catch(() => {});
+    }
+  } catch { /* ignore */ }
   // Only remove workspace if it's strictly inside our own dash directory (don't delete migrated legacy workspaces)
   const dashRoot = path.resolve(DASH_DIR) + path.sep;
   if (agent?.workspace && path.resolve(agent.workspace).startsWith(dashRoot)) {

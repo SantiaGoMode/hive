@@ -104,12 +104,12 @@ router.delete('/:id', (req, res) => {
 // from builtInToolCatalog() so new tool modules can never silently drift out
 // of this endpoint again (that's how the `github` group went missing).
 const GROUP_META = {
-  sandbox: { label: 'Sandbox', description: 'File workspace, run Python/Bash, write files' },
-  web_search: { label: 'Web Search', description: 'Built-in Ollama web search/fetch; requires ollama signin' },
+  sandbox: { label: 'Sandbox & Workspace', description: 'Local workspace file tools (read, write, edit, grep, glob) plus isolated Docker shell & Python execution' },
+  web_search: { label: 'Web Search & Fetch', description: 'Search the web and fetch public web pages directly (works locally without paid API keys)' },
   memory: { label: 'Memory', description: 'Persist notes and recall across sessions' },
-  protocol: { label: 'Protocol', description: 'Colony blackboard, handoffs, and coordination' },
-  colony_tools: { label: 'Colony Tools', description: 'Colony management tools (operator-level)' },
-  agent_tools: { label: 'Agent Tools', description: 'Delegate to and ask other agents' },
+  protocol: { label: 'Protocol', description: 'Multi-agent handoffs and shared run coordination' },
+  colony_tools: { label: 'Mission Tools', description: 'Autonomous mission management tools (operator-level)' },
+  agent_tools: { label: 'Agent Tools', description: 'Delegate to coworkers and manage automations' },
   github: { label: 'GitHub', description: 'Issues, PRs, comments, and repo reads via the GitHub API' },
   skills: { label: 'Skill Loader', description: 'Browse the skill catalog and load skills mid-conversation' },
   hive_admin: { label: 'Hive Admin', description: 'Read/modify staff profiles, skills, tool grants, and non-secret settings' },

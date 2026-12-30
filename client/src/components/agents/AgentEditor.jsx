@@ -23,15 +23,15 @@ const TOOLS = [
     builtin: true,
   },
   { id: 'memory', label: 'Persistent Memory', desc: 'Remember things across conversations. The agent can save notes, user preferences, and context to a MEMORY.md file in its workspace.' },
-  { id: 'web_search', label: 'Web Search', desc: 'Built-in Ollama web_search/web_fetch. Requires Ollama web access via ollama signin.' },
-  { id: 'sandbox', label: 'Sandbox', desc: 'Isolated Docker container for safe coding and execution: windowed read_file, targeted edit_file, grep, glob, shell, and run_python — all contained away from your host.' },
+  { id: 'web_search', label: 'Web Search & Fetch', desc: 'Search the web and read public web pages directly (works locally without paid API keys; supports optional Brave, Tavily, or SearXNG).' },
+  { id: 'sandbox', label: 'Sandbox & Workspace Files', desc: 'Local workspace file tools (read_file, write_file, edit_file, grep, glob) plus isolated Docker container shell & Python execution when Docker is running.' },
   { id: 'media', label: 'Media Generation', desc: 'Generate images (FLUX.2-klein) and speech (Orpheus) locally via Ollama. Results render inline in chat and download from the agent\'s artifacts.' },
   { id: 'skills', label: 'Skill Loader', desc: 'Browse the skill catalog and pull a skill\'s full instructions on demand mid-conversation (list_skills / load_skill).' },
 ];
 
 
 const BASE_TABS = ['Identity', 'Model', 'System Prompt', 'Tools', 'Memory', 'Advanced'];
-const ROUTINE_TOOLS = new Set(['agent_tools', 'memory', 'web_search']);
+const ROUTINE_TOOLS = new Set(['sandbox', 'memory', 'web_search', 'agent_tools']);
 const AGENT_DEFAULTS = {
   name: '', persona_name: '', persona_role: '', personality: '', description: '', avatar_color: '#d97706',
   model: '', temperature: 0.7, max_tokens: 4096, context_length: 32768,
@@ -75,6 +75,7 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
   const [staffCreating, setStaffCreating] = useState(false);
   const [createMode, setCreateMode] = useState('staff');
   const initialValuesRef = useRef(initialValues);
+  initialValuesRef.current = initialValues;
   const [form, setForm] = useState(AGENT_DEFAULTS);
   const [mcpServers, setMcpServers] = useState([]);
   const [skillOptions, setSkillOptions] = useState([]);
@@ -93,12 +94,11 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
   const TABS = hasSandbox ? [...BASE_TABS, 'Sandbox'] : BASE_TABS;
   const selectedStaffProfile = staffProfiles.find(profile => profile.id === staffProfileId) || null;
 
-  useEffect(() => { initialValuesRef.current = initialValues; }, [initialValues]);
-
   useEffect(() => {
+    if (!open) return;
     if (agent) setForm({ ...AGENT_DEFAULTS, ...agent });
     else setForm({ ...AGENT_DEFAULTS, ...(initialValuesRef.current || {}) });
-    setCreateMode(agent ? 'manual' : 'staff');
+    setCreateMode('manual');
     setTab(0);
     setShowTemplates(false);
     setMemory('');
@@ -226,7 +226,6 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
   }));
   const routineTools = TOOLS.filter(tool => ROUTINE_TOOLS.has(tool.id));
   const advancedTools = TOOLS.filter(tool => !ROUTINE_TOOLS.has(tool.id));
-  const selectedMcpCount = form.tools.filter(id => id.startsWith('mcp:')).length;
 
   const handleSave = async () => {
     if (!form.name.trim()) return toast.error('Name is required');
@@ -603,6 +602,95 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
               </div>
             )}
 
+            {form.tools.includes('sandbox') && agent?.id && (
+              <div className="p-3 rounded-lg border border-gray-700/60 bg-gray-800/30 flex items-center gap-3">
+                <Terminal size={13} className="text-gray-500 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium text-gray-300">Workspace &amp; Docker container</p>
+                  {!sandboxStatus ? (
+                    <p className="text-xs text-gray-600">Checking…</p>
+                  ) : !sandboxStatus.docker ? (
+                    <p className="text-xs text-amber-400">Local files ready · Docker offline (shell disabled)</p>
+                  ) : (
+                    <p className="text-xs">
+                      <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${sandboxStatus.status === 'running' ? 'bg-green-400' : 'bg-gray-600'}`} />
+                      <span className="text-gray-400">{sandboxStatus.status}</span>
+                    </p>
+                  )}
+                </div>
+                {sandboxStatus?.docker && (
+                  <div className="flex gap-1.5 flex-shrink-0">
+                    {sandboxStatus.status !== 'running' && (
+                      <button
+                        onClick={handleSandboxStart}
+                        disabled={sandboxBusy}
+                        className="px-2 py-1 text-xs bg-green-600/20 text-green-400 border border-green-600/30 rounded hover:bg-green-600/30 transition-colors disabled:opacity-50"
+                      >
+                        {sandboxBusy ? '…' : 'Start'}
+                      </button>
+                    )}
+                    <button
+                      onClick={handleSandboxReset}
+                      disabled={sandboxBusy}
+                      className="p-1 text-gray-600 hover:text-gray-400 rounded hover:bg-gray-700 transition-colors disabled:opacity-50"
+                      title="Reset workspace (deletes all files)"
+                    >
+                      <RotateCcw size={12} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MCP Servers directly visible under Tools (not buried in an accordion) */}
+            <div className="pt-2 border-t border-gray-800">
+              <div className="flex items-center gap-2 mb-2">
+                <Plug size={12} className="text-purple-400" />
+                <span className="text-xs font-medium text-gray-300">MCP Servers</span>
+                {mcpServers.length === 0 && (
+                  <span className="text-xs text-gray-500 ml-1">— connect servers in Skills &amp; MCP</span>
+                )}
+              </div>
+              {mcpServers.map(server => {
+                const mcpId = `mcp:${server.id}`;
+                const enabled = form.tools.includes(mcpId);
+                return (
+                  <div key={server.id} className="mb-2">
+                    <div
+                      className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${enabled ? 'border-purple-500/50 bg-purple-500/5' : 'border-gray-700 hover:border-gray-600'}`}
+                      onClick={() => toggleTool(mcpId)}
+                    >
+                      <div className="flex-1 min-w-0 pr-3">
+                        <div className="flex items-center gap-2">
+                          <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${server.connected ? 'bg-green-400' : 'bg-gray-600'}`} />
+                          <span className="text-sm font-medium text-gray-200">{server.name}</span>
+                          <span className="text-xs bg-purple-500/10 text-purple-400 border border-purple-500/20 rounded px-1.5 py-0.5">MCP</span>
+                        </div>
+                        <div className="text-xs text-gray-500 mt-0.5">
+                          {server.connected
+                            ? `${server.tool_count} tool${server.tool_count !== 1 ? 's' : ''} · ${server.transport === 'http' ? server.url : server.command}`
+                            : <span className="text-yellow-600">Disconnected — reconnect in Skills &amp; MCP</span>
+                          }
+                        </div>
+                      </div>
+                      <div className={`w-10 h-5 rounded-full flex-shrink-0 transition-colors ${enabled ? 'bg-purple-600' : 'bg-gray-700'} relative`}>
+                        <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                      </div>
+                    </div>
+                    {enabled && server.connected && server.tool_names?.length > 0 && (
+                      <div className="mt-1 ml-3 flex flex-wrap gap-1">
+                        {server.tool_names.map(t => (
+                          <span key={t} className="text-xs bg-purple-900/30 text-purple-300 border border-purple-700/30 rounded px-1.5 py-0.5 font-mono">
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
             <AdvancedDisclosure
               id="agent-skills"
               title="Skills"
@@ -610,9 +698,9 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
               defaultOpen={(form.skills || []).length > 0}
             >
               <p className="text-xs text-gray-500 mb-2">
-                Assigned skills inject their instructions and templates into this agent's
-                system prompt — in chat, pipelines, and schedules. Manage the catalog on
-                the Skills &amp; Tools page.
+                Assigned skills inject their instructions and templates into this coworker&apos;s
+                system prompt — in chat, rooms, and schedules. Manage the catalog on
+                the Skills &amp; MCP page.
               </p>
               {skillOptions.length === 0 && (
                 <p className="text-xs text-gray-600">No skills in the catalog yet.</p>
@@ -635,124 +723,38 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
               </div>
             </AdvancedDisclosure>
 
-            <AdvancedDisclosure
-              id="agent-tools-advanced"
-              title="Advanced tool access"
-              summary={`${form.tools.includes('sandbox') ? 'Sandbox enabled · ' : ''}${selectedMcpCount} MCP server${selectedMcpCount === 1 ? '' : 's'} selected`}
-              defaultOpen={form.tools.includes('sandbox') || selectedMcpCount > 0}
-            >
-              <div className="flex flex-col gap-3">
-                {advancedTools.map(tool => (
-                  <div key={tool.id}
-                    className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${form.tools.includes(tool.id) ? 'border-blue-500/50 bg-blue-500/5' : 'border-gray-700 hover:border-gray-600'}`}
-                    onClick={() => toggleTool(tool.id)}
-                  >
-                    <div className="flex-1 min-w-0 pr-3">
-                      <span className="text-sm font-medium text-gray-200">{tool.label}</span>
-                      <div className="text-xs text-gray-500 mt-0.5">{tool.desc}</div>
-                    </div>
-                    <div className={`w-10 h-5 rounded-full flex-shrink-0 transition-colors ${form.tools.includes(tool.id) ? 'bg-blue-600' : 'bg-gray-700'} relative`}>
-                      <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${form.tools.includes(tool.id) ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                    </div>
-                  </div>
-                ))}
-
-                {form.tools.includes('sandbox') && agent?.id && (
-                  <div className="p-3 rounded-lg border border-gray-700/60 bg-gray-800/30 flex items-center gap-3">
-                    <Terminal size={13} className="text-gray-500 flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium text-gray-300">Sandbox container</p>
-                      {!sandboxStatus ? (
-                        <p className="text-xs text-gray-600">Checking…</p>
-                      ) : !sandboxStatus.docker ? (
-                        <p className="text-xs text-yellow-500">Docker not available</p>
-                      ) : (
-                        <p className="text-xs">
-                          <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${sandboxStatus.status === 'running' ? 'bg-green-400' : 'bg-gray-600'}`} />
-                          <span className="text-gray-400">{sandboxStatus.status}</span>
-                        </p>
-                      )}
-                    </div>
-                    {sandboxStatus?.docker && (
-                      <div className="flex gap-1.5 flex-shrink-0">
-                        {sandboxStatus.status !== 'running' && (
-                          <button
-                            onClick={handleSandboxStart}
-                            disabled={sandboxBusy}
-                            className="px-2 py-1 text-xs bg-green-600/20 text-green-400 border border-green-600/30 rounded hover:bg-green-600/30 transition-colors disabled:opacity-50"
-                          >
-                            {sandboxBusy ? '…' : 'Start'}
-                          </button>
-                        )}
-                        <button
-                          onClick={handleSandboxReset}
-                          disabled={sandboxBusy}
-                          className="p-1 text-gray-600 hover:text-gray-400 rounded hover:bg-gray-700 transition-colors disabled:opacity-50"
-                          title="Reset sandbox (deletes all files)"
-                        >
-                          <RotateCcw size={12} />
-                        </button>
+            {advancedTools.length > 0 && (
+              <AdvancedDisclosure
+                id="agent-tools-advanced"
+                title="Specialized tools"
+                summary={`${advancedTools.filter(t => form.tools.includes(t.id)).length} enabled (media, on-demand skill loader)`}
+                defaultOpen={advancedTools.some(t => form.tools.includes(t.id))}
+              >
+                <div className="flex flex-col gap-3">
+                  {advancedTools.map(tool => (
+                    <div key={tool.id}
+                      className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${form.tools.includes(tool.id) ? 'border-blue-500/50 bg-blue-500/5' : 'border-gray-700 hover:border-gray-600'}`}
+                      onClick={() => toggleTool(tool.id)}
+                    >
+                      <div className="flex-1 min-w-0 pr-3">
+                        <span className="text-sm font-medium text-gray-200">{tool.label}</span>
+                        <div className="text-xs text-gray-500 mt-0.5">{tool.desc}</div>
                       </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="pt-3 border-t border-gray-800">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Plug size={12} className="text-gray-500" />
-                    <span className="text-xs font-medium text-gray-400">MCP Servers</span>
-                    {mcpServers.length === 0 && (
-                      <span className="text-xs text-gray-600 ml-1">— add servers in Settings</span>
-                    )}
-                  </div>
-                  {mcpServers.map(server => {
-                    const mcpId = `mcp:${server.id}`;
-                    const enabled = form.tools.includes(mcpId);
-                    return (
-                      <div key={server.id} className="mb-2">
-                        <div
-                          className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${enabled ? 'border-purple-500/50 bg-purple-500/5' : 'border-gray-700 hover:border-gray-600'}`}
-                          onClick={() => toggleTool(mcpId)}
-                        >
-                          <div className="flex-1 min-w-0 pr-3">
-                            <div className="flex items-center gap-2">
-                              <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${server.connected ? 'bg-green-400' : 'bg-gray-600'}`} />
-                              <span className="text-sm font-medium text-gray-200">{server.name}</span>
-                              <span className="text-xs bg-purple-500/10 text-purple-400 border border-purple-500/20 rounded px-1.5 py-0.5">MCP</span>
-                            </div>
-                            <div className="text-xs text-gray-500 mt-0.5">
-                              {server.connected
-                                ? `${server.tool_count} tool${server.tool_count !== 1 ? 's' : ''} · ${server.transport === 'http' ? server.url : server.command}`
-                                : <span className="text-yellow-600">Disconnected — reconnect in Settings</span>
-                              }
-                            </div>
-                          </div>
-                          <div className={`w-10 h-5 rounded-full flex-shrink-0 transition-colors ${enabled ? 'bg-purple-600' : 'bg-gray-700'} relative`}>
-                            <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                          </div>
-                        </div>
-                        {enabled && server.connected && server.tool_names?.length > 0 && (
-                          <div className="mt-1 ml-3 flex flex-wrap gap-1">
-                            {server.tool_names.map(t => (
-                              <span key={t} className="text-xs bg-purple-900/30 text-purple-300 border border-purple-700/30 rounded px-1.5 py-0.5 font-mono">
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                      <div className={`w-10 h-5 rounded-full flex-shrink-0 transition-colors ${form.tools.includes(tool.id) ? 'bg-blue-600' : 'bg-gray-700'} relative`}>
+                        <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${form.tools.includes(tool.id) ? 'translate-x-5' : 'translate-x-0.5'}`} />
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
-              </div>
-            </AdvancedDisclosure>
+              </AdvancedDisclosure>
+            )}
           </div>
         )}
 
         {tab === 4 && (
           <div className="flex flex-col gap-3">
             {!agent ? (
-              <p className="text-sm text-gray-500 text-center py-8">Save the agent first to manage its memory.</p>
+              <p className="text-sm text-gray-500 text-center py-8">Create the coworker below first to manage persistent memory notes.</p>
             ) : (
               <>
                 <div className="flex items-center justify-between">
@@ -820,7 +822,7 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
                 ))}
               </div>
               <div className="flex gap-1.5">
-                {sandboxStatus?.status !== 'running' && (
+                {sandboxStatus?.docker && sandboxStatus?.status !== 'running' && (
                   <button onClick={handleSandboxStart} disabled={sandboxBusy}
                     className="px-2 py-1 text-xs bg-green-600/20 text-green-400 border border-green-600/30 rounded hover:bg-green-600/30 transition-colors disabled:opacity-50">
                     {sandboxBusy ? '…' : 'Start'}
@@ -891,7 +893,7 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
           <Button onClick={handleCreateFromStaffProfile} disabled={staffCreating || !staffProfileId}>
             <UserRound size={14} /> {staffCreating ? 'Creating…' : 'Create from staff'}
           </Button>
-        ) : tab !== 4 && tab !== sandboxTabIndex && (
+        ) : (!agent || (tab !== 4 && tab !== sandboxTabIndex)) && (
           <Button onClick={handleSave} disabled={saving}>
             {saving ? 'Saving…' : (agent ? 'Save Changes' : 'Create Agent')}
           </Button>

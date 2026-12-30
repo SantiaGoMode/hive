@@ -2,12 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   MessageSquare, Wrench, Zap, Hash, Brain, Sparkles, Save,
-  SlidersHorizontal, Clock, ArrowRight, RefreshCw, Activity,
+  SlidersHorizontal, Clock, ArrowRight, RefreshCw, Activity, Trash2,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useAgentStore } from '../../stores/agentStore';
 import { useActivityStore } from '../../stores/activityStore';
 import { AgentAvatar } from './AgentAvatar';
+import { DeleteConfirm } from './DeleteConfirm';
 import { Button } from '../ui/Button';
 import { ModelSelect } from '../ui/ModelSelect';
 import { cn, formatDate } from '../../lib/utils';
@@ -32,13 +33,14 @@ function MetricCard({ icon, label, value, sub }) {
   );
 }
 
-export function CoworkerProfileView({ agent, onAgentUpdated, onOpenEditor, onSelectSession }) {
-  const { updateAgent } = useAgentStore();
+export function CoworkerProfileView({ agent, onAgentUpdated, onDeleted, onOpenEditor, onSelectSession }) {
+  const { updateAgent, deleteAgent } = useAgentStore();
   const isStreaming = useActivityStore(s => s.statuses[agent.id] === 'streaming');
 
   const [stats, setStats] = useState(null);
   const [models, setModels] = useState({});
   const [loadingStats, setLoadingStats] = useState(true);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const [name, setName] = useState(agent.name || '');
   const [role, setRole] = useState(agent.persona_role || '');
@@ -78,6 +80,26 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onOpenEditor, onSel
   }, [agent.id]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  useEffect(() => {
+    const onSaved = (e) => {
+      if (!e?.detail?.agentId || e.detail.agentId === agent.id) loadData();
+    };
+    window.addEventListener('hive:session-saved', onSaved);
+    return () => window.removeEventListener('hive:session-saved', onSaved);
+  }, [agent.id, loadData]);
+
+  const lastActive = stats?.last_active || agent.last_active || stats?.recent_sessions?.[0]?.modified_at || null;
+
+  const handleDelete = async () => {
+    try {
+      await deleteAgent(agent.id);
+      toast.success(`Removed ${agent.name}`);
+      onDeleted?.();
+    } catch (e) {
+      toast.error(e.message || 'Could not remove coworker');
+    }
+  };
 
   const profileDirty =
     name.trim() !== (agent.name || '') ||
@@ -202,10 +224,20 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onOpenEditor, onSel
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--hive-border)]">
-            <Button size="sm" variant="secondary" onClick={onOpenEditor}>
-              <SlidersHorizontal size={13} /> Prompt, Tools &amp; Advanced
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--hive-border)]">
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={onOpenEditor}>
+                <SlidersHorizontal size={13} /> Prompt, Tools &amp; Advanced
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-red-400 hover:text-red-300"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 size={13} /> Delete coworker
+              </Button>
+            </div>
             <Button size="sm" onClick={handleSaveProfile} disabled={!profileDirty || savingProfile}>
               <Save size={13} /> {savingProfile ? 'Saving…' : 'Save Profile'}
             </Button>
@@ -233,7 +265,7 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onOpenEditor, onSel
               icon={MessageSquare}
               label="Conversations"
               value={stats ? stats.total_sessions : '—'}
-              sub={agent.last_active ? formatDate(agent.last_active) : 'Not started yet'}
+              sub={lastActive ? formatDate(lastActive) : 'Not started yet'}
             />
             <MetricCard
               icon={Sparkles}
@@ -371,6 +403,14 @@ export function CoworkerProfileView({ agent, onAgentUpdated, onOpenEditor, onSel
           </section>
         )}
       </div>
+
+      <DeleteConfirm
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={handleDelete}
+        itemName={agent.name}
+        itemType="coworker"
+      />
     </div>
   );
 }

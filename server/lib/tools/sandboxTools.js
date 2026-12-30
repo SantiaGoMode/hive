@@ -106,6 +106,13 @@ function isSourceMutationCommand(command) {
     || /(^|[^<])>{1,2}\s*[^&]/.test(text);
 }
 
+function dockerUnavailableResult(toolName) {
+  return {
+    error: `Docker is not running, so "${toolName}" (container execution) is unavailable right now. Local workspace file tools (read_file, write_file, edit_file, grep, glob, list_files, delete_file, move_file) still work without Docker. Ask the user to start Docker Desktop if command execution is required.`,
+    docker_unavailable: true,
+  };
+}
+
 module.exports = {
   // ── Sandbox ──────────────────────────────────────────────────────────────────
   shell: {
@@ -151,6 +158,7 @@ module.exports = {
           stderr: 'BLOCKED: "npm audit fix --force" is disabled in Hive sandboxes — it up/downgrades major versions and destroys the dependency tree. Report the vulnerabilities in your handoff instead; do NOT attempt other workarounds to silence audit warnings.',
         };
       }
+      if (!sandbox.isDockerAvailable()) return dockerUnavailableResult('shell');
       const secs = Math.min(600, Math.max(5, Number(timeout_seconds) || 60));
       const { stdout, stderr, exitCode } = await sandbox.exec(callerAgentId, command, secs * 1000);
       const result = {
@@ -200,6 +208,7 @@ module.exports = {
     },
     async handler({ code, filename = '_run.py' }, { callerAgentId }) {
       const sandbox = require('../sandbox');
+      if (!sandbox.isDockerAvailable()) return dockerUnavailableResult('run_python');
       const safe    = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
       const tmpFile = `/tmp/${safe}`;
       // Pipe the source via stdin — embedding it in the command string
@@ -241,6 +250,7 @@ module.exports = {
       if (!cleanPkg || !/^[a-zA-Z0-9@._/+:~^=<>!,\-\[\]]{1,200}$/.test(cleanPkg)) {
         return { success: false, message: 'Invalid package name.', stdout: '', exitCode: 1 };
       }
+      if (!sandbox.isDockerAvailable()) return { success: false, ...dockerUnavailableResult('install_package') };
       const quotedPkg = `'${cleanPkg.replace(/'/g, "'\\''")}'`;
       // pipefail is load-bearing: without it the exit code is tail's (always 0)
       // and a failed install is reported as success.
@@ -357,7 +367,7 @@ module.exports = {
       type: 'function',
       function: {
         name: 'write_file',
-        description: 'Write or overwrite a file in the sandbox workspace. Path is relative to /workspace. NOTE: the sandbox workspace is ephemeral and is NOT delivered — if this file is a deliverable (report, dataset, doc), call save_artifact afterward to promote it to the run artifacts, or it will not reach the colony overview or Discord.',
+        description: 'Write or overwrite a file in your workspace. Path is relative to /workspace (works with or without Docker).',
         parameters: {
           type: 'object',
           properties: {

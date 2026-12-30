@@ -143,5 +143,24 @@ describe('Workday-for-Agents UI surfaces', () => {
     expect(screen.getByText('15')).toBeTruthy();
     expect(screen.getByText('engineering')).toBeTruthy();
     expect(screen.getByText('Auth refactor')).toBeTruthy();
+    // Delete coworker action is directly accessible on the Profile view
+    expect(screen.getByRole('button', { name: /Delete coworker/i })).toBeTruthy();
+    // Never displays "Not started yet" when recent_sessions already exist
+    expect(screen.queryByText('Not started yet')).toBeNull();
+  });
+
+  it('surfaces Sandbox and connected MCP servers directly under AgentEditor Tools tab', async () => {
+    vi.spyOn(api, 'getAllModels').mockResolvedValue({ ollama: [] });
+    vi.spyOn(api, 'getMcpServers').mockResolvedValue([
+      { id: 'gh1', name: 'GitHub', connected: true, tool_count: 26, transport: 'stdio', command: 'npx', tool_names: ['list_issues'] },
+    ]);
+    vi.spyOn(api, 'getSkills').mockResolvedValue({ skills: [] });
+
+    render(<AgentEditor open onClose={vi.fn()} agent={null} initialValues={{ model: 'gemma4:26b-mlx' }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+
+    expect(await screen.findByText('Sandbox & Workspace Files')).toBeTruthy();
+    expect(await screen.findByText('GitHub')).toBeTruthy();
   });
 });

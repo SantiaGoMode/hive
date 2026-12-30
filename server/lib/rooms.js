@@ -181,42 +181,63 @@ function appendRoomMessage(roomId, msg) {
   return deserializeMessage(tx());
 }
 
-// Extract mentioned member IDs from a user message (matches @Full Name or @FirstName).
+// Extract mentioned member IDs from a user message.
+// Prefers exact @Full Name matches first (claiming their character spans) and
+// only falls back to @FirstName when that first word is unique in the room —
+// preventing "@QA Tester" from also triggering "QA Reviewer".
 function parseMentionedMemberIds(text, members = []) {
   const raw = String(text || '');
   if (!raw.includes('@') || !members.length) return [];
   const lower = raw.toLowerCase();
-  const matches = [];
 
+  const firstNameCounts = new Map();
   for (const m of members) {
-    const fullName = String(m.name || '').trim().toLowerCase();
-    if (!fullName) continue;
-    const firstName = fullName.split(/\s+/)[0];
-    const candidates = [fullName, firstName].filter(c => c.length >= 2);
-    let earliestIdx = -1;
-
-    for (const token of candidates) {
-      const needle = `@${token}`;
-      let idx = lower.indexOf(needle);
-      while (idx !== -1) {
-        const beforeOk = idx === 0 || !/[a-z0-9_]/i.test(lower[idx - 1]);
-        const afterChar = lower[idx + needle.length];
-        const afterOk = !afterChar || !/[a-z0-9_-]/i.test(afterChar);
-        if (beforeOk && afterOk) {
-          earliestIdx = earliestIdx === -1 ? idx : Math.min(earliestIdx, idx);
-          break;
-        }
-        idx = lower.indexOf(needle, idx + 1);
-      }
-    }
-
-    if (earliestIdx !== -1) {
-      matches.push({ id: m.id, index: earliestIdx });
+    const first = String(m.name || '').trim().toLowerCase().split(/\s+/)[0];
+    if (first && first.length >= 2) {
+      firstNameCounts.set(first, (firstNameCounts.get(first) || 0) + 1);
     }
   }
 
-  matches.sort((a, b) => a.index - b.index);
-  return matches.map(m => m.id);
+  const candidates = [];
+  for (const m of members) {
+    const fullName = String(m.name || '').trim().toLowerCase();
+    if (!fullName) continue;
+    if (fullName.length >= 2) {
+      candidates.push({ id: m.id, token: fullName, isFull: true });
+    }
+    const firstName = fullName.split(/\s+/)[0];
+    if (firstName && firstName !== fullName && firstName.length >= 2 && firstNameCounts.get(firstName) === 1) {
+      candidates.push({ id: m.id, token: firstName, isFull: false });
+    }
+  }
+
+  // Match longest tokens first so full names win before shorter substrings.
+  candidates.sort((a, b) => b.token.length - a.token.length || (a.isFull ? -1 : 1));
+
+  const claimed = [];
+  const matchedById = new Map();
+  const overlapsClaimed = (start, end) => claimed.some(([s, e]) => start < e && end > s);
+
+  for (const cand of candidates) {
+    const needle = `@${cand.token}`;
+    let idx = lower.indexOf(needle);
+    while (idx !== -1) {
+      const end = idx + needle.length;
+      const beforeOk = idx === 0 || !/[a-z0-9_]/i.test(lower[idx - 1]);
+      const afterChar = lower[end];
+      const afterOk = !afterChar || !/[a-z0-9_-]/i.test(afterChar);
+      if (beforeOk && afterOk && !overlapsClaimed(idx, end)) {
+        claimed.push([idx, end]);
+        const prev = matchedById.get(cand.id);
+        if (prev === undefined || idx < prev) matchedById.set(cand.id, idx);
+      }
+      idx = lower.indexOf(needle, idx + 1);
+    }
+  }
+
+  return [...matchedById.entries()]
+    .sort((a, b) => a[1] - b[1])
+    .map(([id]) => id);
 }
 
 // Decide which room members reply to a user prompt, in turn order.
@@ -310,10 +331,20 @@ function buildRoomContextMessages(roomMessages, currentAgent, liveUserMessageId 
   return out;
 }
 
+function mentionHandleFor(member, allMembers = []) {
+  const full = String(member?.name || '').trim();
+  const first = full.split(/\s+/)[0] || full;
+  const sameFirst = allMembers.filter(
+    m => String(m?.name || '').trim().split(/\s+/)[0]?.toLowerCase() === first.toLowerCase(),
+  );
+  return sameFirst.length > 1 ? `@${full}` : `@${first}`;
+}
+
 function roomCharterBlock(room, currentAgent, queue, turnIndex) {
-  const teammates = (room.members || [])
+  const allMembers = room.members || [];
+  const teammates = allMembers
     .filter(m => m.id !== currentAgent.id)
-    .map(m => `- ${m.name}${m.persona_role ? ` (${m.persona_role})` : ''}`)
+    .map(m => `- ${m.name} (tag: ${mentionHandleFor(m, allMembers)})${m.persona_role ? ` — ${m.persona_role}` : ''}`)
     .join('\n');
 
   const upcoming = queue.slice(turnIndex + 1).map(item => item.member.name);

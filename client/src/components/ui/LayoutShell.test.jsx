@@ -125,4 +125,22 @@ describe('OpenBot-style 2-tier Layout shell', () => {
     expect(screen.queryByRole('link', { name: 'Webhooks' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Models' })).toBeNull();
   });
+
+  it('does not loop fetchAgents infinitely when the workspace has 0 coworkers', async () => {
+    const fetchAgents = vi.fn().mockResolvedValue([]);
+    useAgentStore.setState({ agents: [], loading: false, fetchAgents });
+    useRoomStore.setState({ rooms: [], loading: false, fetchRooms: vi.fn() });
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Layout>
+          <div>Empty workspace</div>
+        </Layout>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(fetchAgents).toHaveBeenCalledTimes(1);
+    });
+  });
 });

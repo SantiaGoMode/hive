@@ -137,7 +137,7 @@ function SkillModal({ open, skill, onClose, onSave }) {
             onChange={e => setDescription(e.target.value)}
             placeholder="One line: what this skill covers"
           />
-          <p className="text-xs text-gray-600">Shown in the skill pickers on the Staff page and in the agent editor.</p>
+          <p className="text-xs text-gray-600">Shown in the skill pickers in the coworker editor.</p>
         </div>
         <div className="flex flex-col gap-1">
           <Textarea
@@ -386,7 +386,7 @@ function BuiltInToolsSection() {
         <h2 className="text-sm font-semibold text-gray-300 flex items-center gap-2">
           <Wrench size={15} className="text-blue-400" /> Built-in Tools
         </h2>
-        <p className="text-xs text-gray-500 mt-0.5">Tool groups shipped with Hive — expand to see each group's functions. MCP servers below add more.</p>
+        <p className="text-xs text-gray-500 mt-0.5">Tool groups shipped with Hive — expand to see each group&apos;s functions. Connect external tools under the MCP Servers tab.</p>
       </div>
       <div className="flex flex-col gap-2">
         {tools.map(tool => <BuiltInToolRow key={tool.value} tool={tool} />)}

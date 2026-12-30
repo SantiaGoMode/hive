@@ -15,7 +15,7 @@ import { DeleteConfirm } from '../components/agents/DeleteConfirm';
 import { MarkdownContent } from '../components/MarkdownContent';
 import { Button } from '../components/ui/Button';
 import { cn, formatDate } from '../lib/utils';
-import { detectMentionQuery, buildMentionTag, insertMentionText } from '../lib/roomMentions';
+import { detectMentionQuery, buildMentionTag, insertMentionText, parseMentionedMembers } from '../lib/roomMentions';
 import { toast } from '../stores/toastStore';
 
 function formatElapsed(ms) {
@@ -159,6 +159,9 @@ function RoomMessageRow({ msg }) {
             <summary className="cursor-pointer text-purple-300/90 select-none flex items-center gap-1.5 list-none">
               <Brain size={12} className="text-purple-400 flex-shrink-0" />
               <span>Reasoning</span>
+              {msg.thinkingDurationMs ? (
+                <span className="text-purple-300/60 font-mono text-[11px]">· {formatElapsed(msg.thinkingDurationMs)}</span>
+              ) : null}
             </summary>
             <p className="mt-2 border-l-2 border-purple-500/30 pl-2.5 text-gray-300/85 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto">
               {msg.thinking}
@@ -529,6 +532,7 @@ export function RoomPage() {
     let finished = false;
     let currentPriorText = '';
     let currentRoundText = '';
+    let capturedThinkingMs = null;
 
     const resetLive = () => {
       finished = true;
@@ -555,6 +559,7 @@ export function RoomPage() {
       } else if (data.type === 'room_turn_start') {
         currentPriorText = '';
         currentRoundText = '';
+        capturedThinkingMs = null;
         turnStartRef.current = Date.now();
         setElapsedMs(0);
         setStreamingThinking('');
@@ -575,6 +580,9 @@ export function RoomPage() {
         if (data.kind === 'thinking') {
           setStreamingThinking(prev => prev + data.content);
         } else {
+          if (capturedThinkingMs == null && turnStartRef.current) {
+            capturedThinkingMs = Date.now() - turnStartRef.current;
+          }
           currentRoundText += data.content;
           setStreamingText(currentPriorText ? `${currentPriorText}\n\n${currentRoundText}` : currentRoundText);
         }
@@ -606,8 +614,15 @@ export function RoomPage() {
         });
       } else if (data.type === 'room_turn_done') {
         if (data.message) {
-          setMessages(prev => [...prev, data.message]);
+          const finalThinkingMs = data.message.thinking
+            ? (capturedThinkingMs ?? (turnStartRef.current ? Date.now() - turnStartRef.current : null))
+            : null;
+          const enriched = finalThinkingMs
+            ? { ...data.message, thinkingDurationMs: finalThinkingMs }
+            : data.message;
+          setMessages(prev => [...prev, enriched]);
         }
+        capturedThinkingMs = null;
         setStreamingThinking('');
         setStreamingText('');
         setLiveTools([]);
@@ -697,9 +712,12 @@ export function RoomPage() {
     'Brainstorm a plan and risks for our next goal, building on each other’s ideas',
   ];
 
+  const mentionedMembers = targetIds.length === 0 ? parseMentionedMembers(input, activeMembers) : [];
   const replyingSummary = targetIds.length > 0
     ? `Replying: ${members.filter(m => targetIds.includes(m.id)).map(m => `@${m.name}`).join(', ')}`
-    : `Replying: All ${activeMembers.length} coworker${activeMembers.length === 1 ? '' : 's'} (or @mention)`;
+    : mentionedMembers.length > 0
+      ? `Replying: ${mentionedMembers.map(m => `@${m.name}`).join(', ')}`
+      : `Replying: All ${activeMembers.length} coworker${activeMembers.length === 1 ? '' : 's'} (or @mention)`;
 
   return (
     <div className="flex flex-col h-full bg-[var(--hive-bg)]">
@@ -760,7 +778,7 @@ export function RoomPage() {
         </div>
       </header>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="relative flex flex-1 overflow-hidden">
         {/* Main group chat column (supports drag-and-drop file/image attachments) */}
         <div
           className={cn('flex-1 min-w-0 overflow-hidden flex flex-col transition-colors', dragOver && 'bg-blue-500/[0.03]')}
@@ -946,7 +964,7 @@ export function RoomPage() {
                           )}
                         >
                           <AgentAvatar name={m.name} color={m.avatar_color} size={14} />
-                          <span>@{m.name.split(/\s+/)[0]}</span>
+                          <span>{buildMentionTag(m, activeMembers)}</span>
                         </button>
                       );
                     })}
@@ -997,8 +1015,8 @@ export function RoomPage() {
                   onInput={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; }}
                 />
 
-                <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -1035,13 +1053,13 @@ export function RoomPage() {
                       <span>Thinking</span>
                     </button>
 
-                    <span className="hidden sm:inline text-[11px] text-gray-500 truncate ml-0.5">
+                    <span className="hidden sm:inline text-[11px] text-gray-500 truncate ml-0.5 max-w-[260px]">
                       {replyingSummary}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="hidden sm:inline text-[11px] text-gray-500">
+                  <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
+                    <span className="hidden md:inline text-[11px] text-gray-500">
                       {isActive ? 'Esc to stop' : '↵ Send'}
                     </span>
                     {isActive ? (
@@ -1066,36 +1084,50 @@ export function RoomPage() {
           </div>
         </div>
 
-        {/* Slide-out Right Inspector (Members / Missions) */}
+        {/* Slide-out Right Inspector (overlay drawer below xl so narrow panes stay usable) */}
         {inspectorOpen && (
-          <aside
-            aria-label="Room inspector"
-            className="w-80 flex-shrink-0 bg-[var(--hive-sidebar)] border-l border-[var(--hive-border)] flex flex-col overflow-hidden"
-          >
-            <div className="flex items-center gap-1 px-2.5 py-2 border-b border-[var(--hive-border)] flex-shrink-0">
-              {[
-                { id: 'members', label: 'Members', icon: Users },
-                { id: 'missions', label: 'Missions', icon: Rocket },
-              ].map(({ id, label, icon }) => {
-                const TabIcon = icon;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setInspectorTab(id)}
-                    className={cn(
-                      'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors',
-                      inspectorTab === id
-                        ? 'bg-[var(--hive-surface-hover)] text-gray-100'
-                        : 'text-gray-500 hover:text-gray-200 hover:bg-[var(--hive-surface)]',
-                    )}
-                  >
-                    <TabIcon size={12} />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <>
+            <div
+              className="fixed inset-0 bg-black/40 z-20 xl:hidden"
+              onClick={() => setInspectorOpen(false)}
+              aria-hidden="true"
+            />
+            <aside
+              aria-label="Room inspector"
+              className="fixed xl:static inset-y-0 right-0 z-30 w-80 max-w-[85vw] flex-shrink-0 bg-[var(--hive-sidebar)] border-l border-[var(--hive-border)] shadow-2xl xl:shadow-none flex flex-col overflow-hidden"
+            >
+              <div className="flex items-center gap-1 px-2.5 py-2 border-b border-[var(--hive-border)] flex-shrink-0">
+                {[
+                  { id: 'members', label: 'Members', icon: Users },
+                  { id: 'missions', label: 'Missions', icon: Rocket },
+                ].map(({ id, label, icon }) => {
+                  const TabIcon = icon;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setInspectorTab(id)}
+                      className={cn(
+                        'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors',
+                        inspectorTab === id
+                          ? 'bg-[var(--hive-surface-hover)] text-gray-100'
+                          : 'text-gray-500 hover:text-gray-200 hover:bg-[var(--hive-surface)]',
+                      )}
+                    >
+                      <TabIcon size={12} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpen(false)}
+                  aria-label="Close room inspector"
+                  className="xl:hidden p-1 text-gray-500 hover:text-gray-200 rounded"
+                >
+                  <X size={13} />
+                </button>
+              </div>
 
             <div className="flex-1 overflow-y-auto p-3">
               {inspectorTab === 'members' ? (
@@ -1163,6 +1195,7 @@ export function RoomPage() {
               )}
             </div>
           </aside>
+          </>
         )}
       </div>
 

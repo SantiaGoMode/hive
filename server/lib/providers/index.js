@@ -241,6 +241,8 @@ async function* streamChat(modelString, { messages, tools, options = {}, signal 
   if (aborted) aborted.catch(() => {}); // avoid unhandled rejection warnings
 
   const iterator = result.fullStream[Symbol.asyncIterator]();
+  const streamStartMs = Date.now();
+  let firstTokenMs = null;
   try {
     while (true) {
       const step = aborted
@@ -251,11 +253,15 @@ async function* streamChat(modelString, { messages, tools, options = {}, signal 
       switch (part.type) {
         case 'text':
         case 'text-delta':
-          if (part.text) yield { type: 'content', delta: part.text };
+          if (part.text) {
+            if (firstTokenMs == null) firstTokenMs = Date.now();
+            yield { type: 'content', delta: part.text };
+          }
           break;
         case 'reasoning':
         case 'reasoning-delta':
           if (part.text || part.providerMetadata) {
+            if (part.text && firstTokenMs == null) firstTokenMs = Date.now();
             yield {
               type: 'thinking',
               delta: part.text || '',
@@ -273,9 +279,15 @@ async function* streamChat(modelString, { messages, tools, options = {}, signal 
             },
           };
           break;
-        case 'finish':
-          yield { type: 'done', reason: part.finishReason || 'stop', stats: mapUsage(part.totalUsage) };
+        case 'finish': {
+          const stats = mapUsage(part.totalUsage);
+          if (stats && stats.tps == null && stats.output_tokens > 0) {
+            const elapsedSec = Math.max(0.05, (Date.now() - (firstTokenMs ?? streamStartMs)) / 1000);
+            stats.tps = Math.round((stats.output_tokens / elapsedSec) * 10) / 10;
+          }
+          yield { type: 'done', reason: part.finishReason || 'stop', stats };
           break;
+        }
         case 'error':
           throw (part.error instanceof Error ? part.error : new Error(String(part.error?.message || part.error)));
       }

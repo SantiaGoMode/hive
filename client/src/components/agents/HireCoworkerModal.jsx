@@ -192,7 +192,7 @@ export function HireCoworkerModal({ open, onClose, onHired, onCustom }) {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => { onClose(); onCustom(); }}
+              onClick={() => { onClose(); onCustom(selectedModel); }}
             >
               <Plus size={13} /> Custom coworker
             </Button>

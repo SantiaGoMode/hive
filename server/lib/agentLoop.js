@@ -168,7 +168,18 @@ async function runAgentLoop({
         throw new Error(`Model request timed out for "${model}" after ${Math.round(roundTimeoutMs / 1000)}s`);
       }
       if (err.name === 'AbortError' || signal?.aborted) {
-        throw err.name === 'AbortError' ? err : makeAbortError(abortMessage);
+        const abortErr = err.name === 'AbortError' ? err : makeAbortError(abortMessage);
+        const partial = [...transcript];
+        if (acc.content || acc.thinking) {
+          partial.push({
+            role: 'assistant',
+            content: isLocalOllama ? providers.sanitizeModelText(acc.content) : acc.content,
+            timestamp: Date.now(),
+            ...(acc.thinking ? { thinking: isLocalOllama ? providers.sanitizeModelText(acc.thinking) : acc.thinking } : {}),
+          });
+        }
+        abortErr.partialTranscript = partial;
+        throw abortErr;
       }
       throw err;
     } finally {

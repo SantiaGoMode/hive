@@ -55,14 +55,14 @@ export function AgentCard({ agent, onEdit, onDelete }) {
           ) : null}
         </div>
 
-        <div className="absolute right-0 top-0 hidden group-hover:flex group-focus-within:flex items-center gap-0.5 bg-[var(--hive-surface)] pl-1 rounded-lg">
-          <Button size="icon" variant="ghost" onClick={() => onEdit(agent)} title="Edit agent" className="w-7 h-7">
+        <div className="flex items-center gap-0.5 flex-shrink-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
+          <Button size="icon" variant="ghost" onClick={() => onEdit(agent)} title="Edit coworker" aria-label={`Edit ${agent.name}`} className="w-7 h-7">
             <Edit2 size={13} />
           </Button>
-          <Button size="icon" variant="ghost" onClick={handleExport} title="Export agent config" className="w-7 h-7">
+          <Button size="icon" variant="ghost" onClick={handleExport} title="Export coworker config" aria-label={`Export ${agent.name}`} className="w-7 h-7">
             <Download size={13} />
           </Button>
-          <Button size="icon" variant="ghost" onClick={() => onDelete(agent)} title="Delete agent" className="w-7 h-7">
+          <Button size="icon" variant="ghost" onClick={() => onDelete(agent)} title="Delete coworker" aria-label={`Delete ${agent.name}`} className="w-7 h-7">
             <Trash2 size={13} className="text-red-400" />
           </Button>
         </div>

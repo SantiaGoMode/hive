@@ -44,11 +44,13 @@ function WebhookEditor({ open, webhook, onClose, onSave }) {
   const [pipelines, setPipelines] = useState([]);
   const [agents, setAgents] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (open) {
       api.getPipelines().then(setPipelines).catch(() => setPipelines([]));
       api.getAgents().then(setAgents).catch(() => setAgents([]));
+      setError('');
       if (webhook) {
         setForm({ name: webhook.name, description: webhook.description || '', secret: webhook.secret || '', enabled: !!webhook.enabled });
         setSpec(parseSpec(webhook));
@@ -69,8 +71,9 @@ function WebhookEditor({ open, webhook, onClose, onSave }) {
   const removeAction = (i) => setActions(actions.filter((_, idx) => idx !== i));
 
   const handleSave = async () => {
-    if (!form.name.trim()) return toast.error('Name is required');
-    if (form.enabled && !form.secret.trim()) return toast.error('A secret is required before enabling this webhook');
+    if (!form.name.trim()) { setError('Name is required'); return; }
+    if (form.enabled && !form.secret.trim()) { setError('A secret token is required before enabling this webhook'); return; }
+    setError('');
     // Keep only rows with both a label and a path; drop blank event_type.
     const cleanSpec = spec
       .filter(m => m.label.trim() && m.path.trim())
@@ -108,7 +111,10 @@ function WebhookEditor({ open, webhook, onClose, onSave }) {
   return (
     <Modal open={open} onClose={onClose} title={webhook ? 'Edit Webhook' : 'New Webhook'} size="xl">
       <div className="flex flex-col gap-4 max-h-[70vh] overflow-y-auto pr-1">
-        <Input label="Name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. GitHub Commits" />
+        {error && (
+          <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{error}</p>
+        )}
+        <Input label="Name" value={form.name} onChange={e => { setForm({ ...form, name: e.target.value }); if (error) setError(''); }} placeholder="e.g. GitHub Commits" />
         <Input label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Optional description" />
         <Input label="Secret Token" value={form.secret} onChange={e => setForm({ ...form, secret: e.target.value })} placeholder="Required when enabled; use a value or env:WEBHOOK_SECRET" />
 
@@ -499,8 +505,15 @@ export default function WebhooksPage() {
             </div>
           </>
         ) : (
-          <div className="flex items-center justify-center h-full text-gray-500">
-            {webhooks.length === 0 ? 'Create a webhook to get started' : 'Select a webhook from the sidebar'}
+          <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500">
+            <p className="text-sm">
+              {webhooks.length === 0 ? 'No webhooks configured yet' : 'Select a webhook from the sidebar'}
+            </p>
+            {webhooks.length === 0 && (
+              <Button size="sm" onClick={() => { setEditingWebhook(null); setEditorOpen(true); }}>
+                <Plus size={14} /> Create a webhook
+              </Button>
+            )}
           </div>
         )}
       </div>

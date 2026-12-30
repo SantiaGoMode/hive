@@ -448,10 +448,22 @@ async function execBackground(agentId, cmd, logFile = '/tmp/hive_server.log') {
 
 function getStatus(agentId) {
   validateAgentId(agentId);
-  if (!isDockerAvailable()) return { docker: false, status: 'docker-unavailable' };
+  if (!isDockerAvailable()) return { docker: false, status: 'docker-unavailable', running: false, ports: {} };
   const status = containerStatus(agentId);
-  const ports  = status === 'running' ? loadPortMap(agentId) : {};
-  return { docker: true, status, ports };
+  const running = status === 'running';
+  const ports  = running ? loadPortMap(agentId) : {};
+  return { docker: true, status, running, ports };
+}
+
+async function getStatusAsync(agentId) {
+  validateAgentId(agentId);
+  if (!(await isDockerAvailableAsync())) {
+    return { docker: false, status: 'docker-unavailable', running: false, ports: {} };
+  }
+  const status = await containerStatusAsync(agentId);
+  const running = status === 'running';
+  const ports  = running ? loadPortMap(agentId) : {};
+  return { docker: true, status, running, ports };
 }
 
 async function reset(agentId) {
@@ -514,7 +526,7 @@ function warmImage() {
 
 module.exports = {
   ensureContainer, exec, execBackground,
-  getStatus, reset,
+  getStatus, getStatusAsync, reset,
   setAgentRepo, setAgentNetwork, capabilities, workspaceDir, workspaceMount, sandboxNetwork,
   sandboxDir, hostPort, loadPortMap,
   isDockerAvailable, containerName,

@@ -459,6 +459,7 @@ export function Dashboard() {
   const { agents, loading, error, fetchAgents, deleteAgent } = useAgentStore();
   const { rooms, fetchRooms } = useRoomStore();
   const [editingAgent, setEditingAgent] = useState(null);
+  const [customModel, setCustomModel] = useState('');
   const [editorOpen, setEditorOpen] = useState(false);
   const [hireOpen, setHireOpen] = useState(false);
   const [roomModalOpen, setRoomModalOpen] = useState(false);
@@ -522,8 +523,12 @@ export function Dashboard() {
     navigate(`/chat/${activeTarget.item.id}`, { state: { initialPrompt: prompt } });
   }, [heroPrompt, activeTarget, navigate]);
 
-  const handleEdit = (agent) => { setEditingAgent(agent); setEditorOpen(true); };
-  const handleCreate = () => { setEditingAgent(null); setEditorOpen(true); };
+  const handleEdit = (agent) => { setEditingAgent(agent); setCustomModel(''); setEditorOpen(true); };
+  const handleCreate = (model = '') => {
+    setEditingAgent(null);
+    setCustomModel(typeof model === 'string' ? model : '');
+    setEditorOpen(true);
+  };
 
   const handleDelete = async () => {
     await deleteAgent(deleteTarget.id);
@@ -899,16 +904,16 @@ export function Dashboard() {
 
       <AgentEditor
         open={editorOpen}
-        onClose={() => setEditorOpen(false)}
+        onClose={() => { setEditorOpen(false); setCustomModel(''); }}
         agent={editingAgent}
-        initialValues={starterModel ? { model: starterModel } : undefined}
+        initialValues={(customModel || starterModel) ? { model: customModel || starterModel } : undefined}
       />
 
       <HireCoworkerModal
         open={hireOpen}
         onClose={() => setHireOpen(false)}
         onHired={(agent) => { if (agent?.id) navigate(`/chat/${agent.id}`); }}
-        onCustom={handleCreate}
+        onCustom={(model) => handleCreate(model)}
       />
 
       <RoomEditorModal

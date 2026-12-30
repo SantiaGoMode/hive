@@ -229,4 +229,40 @@ describe('Rooms @mention routing and multi-coworker turn orchestration', () => {
     assert.equal(persisted.messages[0].content, 'Review these files\n\n[spec.md] [mockup.png]');
     assert.ok(!persisted.messages[0].content.includes('data:image/png'));
   });
+
+  it('does not collide on shared first words when mentioning @Full Name', () => {
+    const qaTester = { id: 'q1', name: 'QA Tester', model: 'qwen3:8b' };
+    const qaReviewer = { id: 'q2', name: 'QA Reviewer', model: 'qwen3:8b' };
+    const sam = { id: 's1', name: 'Sam Patel', model: 'qwen3:8b' };
+    const members = [qaTester, qaReviewer, sam];
+
+    assert.deepEqual(rooms.parseMentionedMemberIds('@QA Tester please check', members), ['q1']);
+    assert.deepEqual(rooms.parseMentionedMemberIds('@QA Reviewer sign off', members), ['q2']);
+    assert.deepEqual(rooms.parseMentionedMemberIds('@Sam quick question', members), ['s1']);
+    assert.deepEqual(rooms.parseMentionedMemberIds('@QA Tester and @QA Reviewer', members), ['q1', 'q2']);
+  });
+
+  it('counts only final assistant replies (not intermediate tool-call rounds) in /api/agents/:id/stats', async () => {
+    const { saveSession } = require('../lib/sessionWriter');
+    const a1 = writeAgent(null, { name: 'Scorecard Tester', model: 'qwen3:8b' });
+    createdAgents.push(a1.id);
+
+    // 1 conversational turn with 2 intermediate tool-call assistant rows + 1 final answer
+    saveSession(a1.id, 'sess_scorecard_1', [
+      { role: 'user', content: 'Check files', timestamp: 1000 },
+      { role: 'assistant', content: '', tool_calls: [{ id: 'c1', function: { name: 'list_files', arguments: {} } }], timestamp: 1001 },
+      { role: 'tool', content: '{"files":["a.txt"]}', tool_call_id: 'c1', name: 'list_files', timestamp: 1002 },
+      { role: 'assistant', content: '', tool_calls: [{ id: 'c2', function: { name: 'read_file', arguments: { path: 'a.txt' } } }], timestamp: 1003 },
+      { role: 'tool', content: '{"content":"ok"}', tool_call_id: 'c2', name: 'read_file', timestamp: 1004 },
+      { role: 'assistant', content: 'Found a.txt with ok.', stats: { output_tokens: 42, tps: 25.5 }, timestamp: 1005 },
+    ]);
+
+    const res = await authed(request(app).get(`/api/agents/${a1.id}/stats`));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.dm_replies, 1);
+    assert.equal(res.body.total_replies, 1);
+    assert.equal(res.body.total_tool_calls, 2);
+    assert.equal(res.body.avg_tps, 25.5);
+    assert.ok(res.body.last_active);
+  });
 });

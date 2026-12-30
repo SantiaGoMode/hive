@@ -52,7 +52,18 @@ export function Layout({ children }) {
   const location = useLocation();
   const isConversationPage = location.pathname.startsWith('/chat/') || location.pathname.startsWith('/room/');
   const isHomePage = location.pathname === '/';
-  const defaultRosterOpen = isHomePage || isConversationPage;
+  const [isNarrow, setIsNarrow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 900 : false));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onResize = () => setIsNarrow(window.innerWidth < 900);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Auto-collapse the coworkers sidebar on narrow panes during conversations so
+  // the chat/room canvas and composer always have full breathing room.
+  const defaultRosterOpen = isHomePage || (isConversationPage && !isNarrow);
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [rosterOverride, setRosterOverride] = useState(null);

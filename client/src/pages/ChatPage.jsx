@@ -120,36 +120,69 @@ function InspectorMemoryTab({ agentId }) {
 }
 
 function InspectorWorkspaceTab({ agent }) {
-  const hasSandbox = Array.isArray(agent.tools) && agent.tools.includes('sandbox');
+  const tools = Array.isArray(agent.tools) ? agent.tools : [];
+  const hasSandbox = tools.includes('sandbox');
+  const hasWorkspaceFiles = hasSandbox || tools.includes('sandbox_files');
   const [sandboxStatus, setSandboxStatus] = useState(null);
   const [files, setFiles] = useState([]);
-  const [loadingSandbox, setLoadingSandbox] = useState(false);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [loadingStatus, setLoadingStatus] = useState(false);
   const [acting, setActing] = useState(false);
   const [previewFile, setPreviewFile] = useState(null); // { path, content }
 
-  const refreshSandbox = useCallback(async () => {
-    if (!hasSandbox) return;
-    setLoadingSandbox(true);
+  const refreshFiles = useCallback(async () => {
+    if (!hasWorkspaceFiles) return;
+    setLoadingFiles(true);
     try {
-      const [st, f] = await Promise.all([
-        api.getSandboxStatus(agent.id).catch(() => null),
-        api.getSandboxFiles(agent.id).catch(() => ({ files: [] })),
-      ]);
-      setSandboxStatus(st);
+      const f = await api.getSandboxFiles(agent.id).catch(() => ({ files: [] }));
       setFiles(Array.isArray(f?.files) ? f.files : []);
     } finally {
-      setLoadingSandbox(false);
+      setLoadingFiles(false);
+    }
+  }, [agent.id, hasWorkspaceFiles]);
+
+  const refreshStatus = useCallback(async () => {
+    if (!hasSandbox) return;
+    setLoadingStatus(true);
+    try {
+      const st = await api.getSandboxStatus(agent.id).catch(() => null);
+      setSandboxStatus(st);
+    } finally {
+      setLoadingStatus(false);
     }
   }, [agent.id, hasSandbox]);
 
-  useEffect(() => { refreshSandbox(); }, [refreshSandbox]);
+  const refreshWorkspace = useCallback(async () => {
+    await Promise.all([refreshFiles(), refreshStatus()]);
+  }, [refreshFiles, refreshStatus]);
+
+  // Load files immediately without blocking on the Docker daemon probe.
+  useEffect(() => {
+    refreshFiles();
+    refreshStatus();
+  }, [refreshFiles, refreshStatus]);
+
+  // Auto-refresh workspace files when the agent finishes a turn/tool call.
+  useEffect(() => {
+    if (!hasWorkspaceFiles) return undefined;
+    const onSaved = (e) => {
+      if (!e?.detail?.agentId || e.detail.agentId === agent.id) {
+        refreshFiles();
+      }
+    };
+    window.addEventListener('hive:session-saved', onSaved);
+    return () => window.removeEventListener('hive:session-saved', onSaved);
+  }, [agent.id, hasWorkspaceFiles, refreshFiles]);
+
+  const containerRunning = Boolean(sandboxStatus?.running || sandboxStatus?.status === 'running');
+  const dockerOffline = sandboxStatus?.docker === false || sandboxStatus?.status === 'docker-unavailable';
 
   const handleStart = async () => {
     setActing(true);
     try {
       await api.startSandbox(agent.id);
       toast.success('Sandbox started');
-      await refreshSandbox();
+      await refreshWorkspace();
     } catch (e) {
       toast.error(e.message || 'Failed to start sandbox');
     } finally {
@@ -162,10 +195,10 @@ function InspectorWorkspaceTab({ agent }) {
     try {
       await api.resetSandbox(agent.id);
       setPreviewFile(null);
-      toast.success('Sandbox reset');
-      await refreshSandbox();
+      toast.success('Workspace reset');
+      await refreshWorkspace();
     } catch (e) {
-      toast.error(e.message || 'Failed to reset sandbox');
+      toast.error(e.message || 'Failed to reset workspace');
     } finally {
       setActing(false);
     }
@@ -232,30 +265,30 @@ function InspectorWorkspaceTab({ agent }) {
         )}
       </div>
 
-      {/* Sandbox files */}
-      {hasSandbox && (
+      {/* Workspace & Sandbox files */}
+      {hasWorkspaceFiles && (
         <div className="pt-2 border-t border-[var(--hive-border)] flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-medium text-gray-400 flex items-center gap-1.5">
-              <FolderOpen size={11} /> Sandbox Workspace
+              <FolderOpen size={11} /> Workspace Files
             </span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={refreshSandbox}
-                disabled={loadingSandbox}
+                onClick={refreshWorkspace}
+                disabled={loadingFiles}
                 title="Refresh workspace"
-                className="p-1 text-gray-500 hover:text-gray-200 rounded hover:bg-[var(--hive-surface-hover)]"
+                className="p-1 text-gray-500 hover:text-gray-200 rounded hover:bg-[var(--hive-surface-hover)] disabled:opacity-40"
               >
-                <RefreshCw size={11} className={loadingSandbox ? 'animate-spin' : ''} />
+                <RefreshCw size={11} className={loadingFiles ? 'animate-spin' : ''} />
               </button>
-              {!sandboxStatus?.running && (
+              {hasSandbox && !dockerOffline && !containerRunning && sandboxStatus && (
                 <button
                   type="button"
                   onClick={handleStart}
                   disabled={acting}
-                  title="Start sandbox"
-                  className="p-1 text-emerald-400 hover:text-emerald-300 rounded hover:bg-[var(--hive-surface-hover)]"
+                  title="Start Docker container"
+                  className="p-1 text-emerald-400 hover:text-emerald-300 rounded hover:bg-[var(--hive-surface-hover)] disabled:opacity-40"
                 >
                   <Play size={11} />
                 </button>
@@ -264,18 +297,33 @@ function InspectorWorkspaceTab({ agent }) {
                 type="button"
                 onClick={handleReset}
                 disabled={acting}
-                title="Reset sandbox"
-                className="p-1 text-gray-500 hover:text-red-400 rounded hover:bg-[var(--hive-surface-hover)]"
+                title="Reset workspace"
+                className="p-1 text-gray-500 hover:text-red-400 rounded hover:bg-[var(--hive-surface-hover)] disabled:opacity-40"
               >
                 <RotateCcw size={11} />
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-gray-500">
-            <span className={cn('w-1.5 h-1.5 rounded-full', sandboxStatus?.running ? 'bg-emerald-400' : 'bg-gray-600')} />
-            <span>{sandboxStatus?.running ? 'Container running' : 'Container stopped'}</span>
-          </div>
+          {hasSandbox && (
+            <div className="flex items-center gap-2 text-[11px] text-gray-500">
+              <span
+                className={cn(
+                  'w-1.5 h-1.5 rounded-full flex-shrink-0',
+                  containerRunning ? 'bg-emerald-400' : dockerOffline ? 'bg-amber-500/80' : 'bg-gray-600',
+                )}
+              />
+              <span className="truncate">
+                {loadingStatus && !sandboxStatus
+                  ? 'Checking container…'
+                  : containerRunning
+                    ? 'Docker container running'
+                    : dockerOffline
+                      ? 'Local files ready · Docker offline (shell disabled)'
+                      : 'Container stopped (local files ready)'}
+              </span>
+            </div>
+          )}
 
           {previewFile ? (
             <div className="rounded-xl bg-[var(--hive-surface)] border border-[var(--hive-border)] overflow-hidden">
@@ -341,14 +389,14 @@ export function ChatPage() {
   const [sessionListKey, setSessionListKey] = useState(0);
   const chatMessagesRef = useRef([]);
 
-  const loadAgent = useCallback(() => {
-    setLoading(true);
+  const loadAgent = useCallback((silent = false) => {
+    if (!silent) setLoading(true);
     api.getAgent(agentId)
       .then(a => { setAgent(a); setLoading(false); })
       .catch(() => { setAgent(null); setLoading(false); });
   }, [agentId]);
 
-  useEffect(() => { loadAgent(); }, [loadAgent]);
+  useEffect(() => { loadAgent(false); }, [loadAgent]);
 
   // Reset conversation state when switching coworkers unless navigating with a specific sessionId.
   useEffect(() => {
@@ -407,10 +455,11 @@ export function ChatPage() {
 
   const handleSessionSaved = useCallback(() => {
     setSessionListKey(k => k + 1);
+    loadAgent(true);
     try {
       window.dispatchEvent(new CustomEvent('hive:session-saved', { detail: { agentId } }));
     } catch { /* ignore in non-browser env */ }
-  }, [agentId]);
+  }, [agentId, loadAgent]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -549,18 +598,21 @@ export function ChatPage() {
         </div>
       </header>
 
-      {activeView === 'profile' ? (
+      {activeView === 'profile' && (
         <CoworkerProfileView
           agent={agent}
-          onAgentUpdated={loadAgent}
+          onAgentUpdated={() => loadAgent(true)}
+          onDeleted={() => navigate('/')}
           onOpenEditor={() => setEditOpen(true)}
           onSelectSession={(sessId) => {
             setActiveView('chat');
             loadSession(sessId);
           }}
         />
-      ) : (
-        <div className="flex flex-1 overflow-hidden">
+      )}
+
+      {/* Keep ChatWindow mounted while viewing Profile so switching Chat ↔ Profile never wipes active threads */}
+      <div className={cn('relative flex flex-1 overflow-hidden', activeView === 'profile' && 'hidden')}>
         {/* Main chat column */}
         <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
           <ChatWindow
@@ -575,57 +627,74 @@ export function ChatPage() {
           />
         </div>
 
-        {/* Slide-out Right Inspector (Threads / Memory / Workspace) */}
+        {/* Slide-out Right Inspector (overlay drawer below xl so narrow panes never squeeze the composer) */}
         {inspectorOpen && (
-          <aside
-            aria-label="Coworker inspector"
-            className="w-80 flex-shrink-0 bg-[var(--hive-sidebar)] border-l border-[var(--hive-border)] flex flex-col overflow-hidden"
-          >
-            <div className="flex items-center gap-1 px-2.5 py-2 border-b border-[var(--hive-border)] flex-shrink-0">
-              {[
-                { id: 'threads', label: 'Threads', icon: History },
-                { id: 'memory', label: 'Memory', icon: Brain },
-                { id: 'workspace', label: 'Workspace', icon: FolderOpen },
-              ].map(({ id, label, icon }) => {
-                const TabIcon = icon;
-                return (
+          <>
+            <div
+              className="fixed inset-0 bg-black/40 z-20 xl:hidden"
+              onClick={() => setInspectorOpen(false)}
+              aria-hidden="true"
+            />
+            <aside
+              aria-label="Coworker inspector"
+              className="fixed xl:static inset-y-0 right-0 z-30 w-80 max-w-[85vw] flex-shrink-0 bg-[var(--hive-sidebar)] border-l border-[var(--hive-border)] shadow-2xl xl:shadow-none flex flex-col overflow-hidden"
+            >
+              <div className="flex items-center gap-1 px-2.5 py-2 border-b border-[var(--hive-border)] flex-shrink-0">
+                {[
+                  { id: 'threads', label: 'Threads', icon: History },
+                  { id: 'memory', label: 'Memory', icon: Brain },
+                  { id: 'workspace', label: 'Workspace', icon: FolderOpen },
+                ].map(({ id, label, icon }) => {
+                  const TabIcon = icon;
+                  return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setInspectorTab(id)}
+                    className={cn(
+                      'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors',
+                      inspectorTab === id
+                        ? 'bg-[var(--hive-surface-hover)] text-gray-100'
+                        : 'text-gray-500 hover:text-gray-200 hover:bg-[var(--hive-surface)]',
+                    )}
+                  >
+                    <TabIcon size={12} />
+                    <span>{label}</span>
+                  </button>
+                  );
+                })}
                 <button
-                  key={id}
                   type="button"
-                  onClick={() => setInspectorTab(id)}
-                  className={cn(
-                    'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors',
-                    inspectorTab === id
-                      ? 'bg-[var(--hive-surface-hover)] text-gray-100'
-                      : 'text-gray-500 hover:text-gray-200 hover:bg-[var(--hive-surface)]',
-                  )}
+                  onClick={() => setInspectorOpen(false)}
+                  aria-label="Close inspector"
+                  className="xl:hidden p-1 text-gray-500 hover:text-gray-200 rounded"
                 >
-                  <TabIcon size={12} />
-                  <span>{label}</span>
+                  <X size={13} />
                 </button>
-                );
-              })}
-            </div>
+              </div>
 
-            <div className="flex-1 overflow-y-auto p-3">
-              {inspectorTab === 'threads' && (
-                <SessionList
-                  key={sessionListKey}
-                  agentId={agentId}
-                  onContinue={loadSession}
-                />
-              )}
-              {inspectorTab === 'memory' && <InspectorMemoryTab agentId={agentId} />}
-              {inspectorTab === 'workspace' && <InspectorWorkspaceTab agent={agent} />}
-            </div>
-          </aside>
+              <div className="flex-1 overflow-y-auto p-3">
+                {inspectorTab === 'threads' && (
+                  <SessionList
+                    key={sessionListKey}
+                    agentId={agentId}
+                    onContinue={(sessId) => {
+                      loadSession(sessId);
+                      if (window.innerWidth < 1280) setInspectorOpen(false);
+                    }}
+                  />
+                )}
+                {inspectorTab === 'memory' && <InspectorMemoryTab agentId={agentId} />}
+                {inspectorTab === 'workspace' && <InspectorWorkspaceTab agent={agent} />}
+              </div>
+            </aside>
+          </>
         )}
-        </div>
-      )}
+      </div>
 
       <AgentEditor
         open={editOpen}
-        onClose={() => { setEditOpen(false); loadAgent(); }}
+        onClose={() => { setEditOpen(false); loadAgent(true); }}
         agent={agent}
       />
     </div>

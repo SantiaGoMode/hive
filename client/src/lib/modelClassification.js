@@ -26,7 +26,7 @@ export const TIER_ORDER = ['agent-ready', 'tools-light', 'chat-only', 'embedding
 export const TIER_META = {
   'agent-ready': {
     label: 'Agent-ready',
-    description: 'Tool calling + enough capacity for multi-step work — can run colonies, pipelines, and scheduled agents.',
+    description: 'Tool calling + enough capacity for multi-step work — can run rooms, multi-step tools, and scheduled coworkers.',
   },
   'tools-light': {
     label: 'Tools · light',

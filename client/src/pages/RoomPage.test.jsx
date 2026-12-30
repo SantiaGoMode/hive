@@ -7,6 +7,7 @@ import {
   detectMentionQuery,
   buildMentionTag,
   insertMentionText,
+  parseMentionedMembers,
 } from '../lib/roomMentions';
 import { api } from '../lib/api';
 
@@ -31,6 +32,10 @@ describe('Room @mention autocomplete helpers', () => {
 
     const inserted = insertMentionText('Hey @sa', { start: 4, end: 7, query: 'sa' }, '@Sam Patel');
     expect(inserted).toEqual({ nextText: 'Hey @Sam Patel ', nextCursor: 15 });
+
+    // Shared first words do not collide when mentioning @Full Name
+    const matched = parseMentionedMembers('Hey @Sam Patel check this', members);
+    expect(matched.map(m => m.id)).toEqual(['1']);
   });
 });
 
@@ -68,6 +73,7 @@ describe('RoomPage composer @mention popover and attachments', () => {
     await waitFor(() => {
       expect(textarea.value).toBe('Hey @Sam ');
       expect(screen.queryByRole('listbox', { name: 'Mention a coworker' })).toBeNull();
+      expect(screen.getByText('Replying: @Sam Patel')).toBeTruthy();
     });
   });
 

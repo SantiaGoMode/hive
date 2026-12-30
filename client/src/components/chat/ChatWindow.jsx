@@ -473,7 +473,8 @@ export function ChatWindow({
 
   useEffect(() => { onMessagesChangeRef.current = onMessagesChange; }, [onMessagesChange]);
 
-  // Reset when agent changes or new chat triggered externally
+  // Reset only when switching coworkers or loading a different saved session —
+  // editing the coworker's model or reasoning mid-chat must NOT wipe the live thread.
   useEffect(() => {
     setMessages(initialMessages || []);
     setSessionId(initialSessionId || null);
@@ -485,8 +486,11 @@ export function ChatWindow({
     setElapsedMs(0);
     setThinkingDurationMs(null);
     setCompactedInfo(null);
+  }, [agent.id, initialMessages, initialSessionId]);
+
+  useEffect(() => {
     setShowThinking(Boolean(agent.reasoning) || isReasoningCapableModel(agent.model));
-  }, [agent.id, agent.model, agent.reasoning, initialMessages, initialSessionId]);
+  }, [agent.id, agent.model, agent.reasoning]);
 
   useEffect(() => {
     if (phase === 'idle') return undefined;
@@ -702,6 +706,10 @@ export function ChatWindow({
         disconnect();
 
       } else if (data.type === 'stopped') {
+        if (data.sessionId) {
+          setSessionId(data.sessionId);
+          onSessionSaved?.(data.sessionId);
+        }
         finalize();
 
       } else if (data.type === 'error') {
@@ -929,8 +937,8 @@ export function ChatWindow({
             />
 
             {/* Bottom toolbar inside the composer card */}
-            <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-              <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -943,7 +951,7 @@ export function ChatWindow({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isActive}
-                  className="p-1.5 text-gray-400 hover:text-gray-100 rounded-lg hover:bg-[var(--hive-surface-hover)] transition-colors disabled:opacity-30"
+                  className="p-1.5 text-gray-400 hover:text-gray-100 rounded-lg hover:bg-[var(--hive-surface-hover)] transition-colors disabled:opacity-30 flex-shrink-0"
                   title="Attach file"
                   aria-label="Attach file"
                 >
@@ -956,7 +964,7 @@ export function ChatWindow({
                   onClick={() => setShowThinking(v => !v)}
                   disabled={isActive}
                   className={cn(
-                    'flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-colors disabled:opacity-40',
+                    'flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-colors disabled:opacity-40 flex-shrink-0',
                     showThinking
                       ? 'border-purple-500/40 bg-purple-500/15 text-purple-300 hover:bg-purple-500/25'
                       : 'border-[var(--hive-border)] bg-transparent text-gray-400 hover:text-gray-200 hover:border-[var(--hive-border-strong)]',
@@ -968,22 +976,23 @@ export function ChatWindow({
                 </button>
 
                 {agent.model && (
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono text-gray-500 truncate max-w-[200px]">
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono text-gray-500 truncate max-w-[180px]">
                     {shortModelName(agent.model)}
                   </span>
                 )}
 
-                {stats && !isActive && (
+                {stats && !isActive && (stats.tps || stats.output_tokens) && (
                   <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-mono text-gray-600 ml-1">
                     <Zap size={10} />
-                    {stats.tps} tok/s
-                    {stats.output_tokens ? ` · ${stats.output_tokens.toLocaleString()} out` : ''}
+                    {stats.tps ? `${stats.tps} tok/s` : null}
+                    {stats.tps && stats.output_tokens ? ' · ' : null}
+                    {stats.output_tokens ? `${stats.output_tokens.toLocaleString()} out` : null}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <span className="hidden sm:inline text-[11px] text-gray-500">
+              <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
+                <span className="hidden md:inline text-[11px] text-gray-500">
                   {isActive ? 'Esc to stop' : '↵ Send'}
                 </span>
                 {isActive ? (
