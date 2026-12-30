@@ -173,7 +173,7 @@ export function Layout({ children }) {
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
 
-          <span className="text-[10px] font-mono text-gray-600 mt-0.5 select-none">v2.1</span>
+          <span className="text-[10px] font-mono text-gray-600 mt-0.5 select-none">v2.2</span>
         </div>
       </nav>
 

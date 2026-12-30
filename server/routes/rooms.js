@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const rooms = require('../lib/rooms');
+const roomRuns = require('../lib/roomRuns');
 const { validateBody, createRoomSchema, updateRoomSchema } = require('../lib/validate');
 
 router.get('/', (req, res) => {
@@ -10,7 +11,7 @@ router.get('/', (req, res) => {
 router.get('/:id', (req, res) => {
   const room = rooms.getRoom(req.params.id);
   if (!room) return res.status(404).json({ error: 'Room not found' });
-  res.json(room);
+  res.json({ ...room, active: roomRuns.hasActiveRun(req.params.id) });
 });
 
 router.post('/', validateBody(createRoomSchema), (req, res) => {

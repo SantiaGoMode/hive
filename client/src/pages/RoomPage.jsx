@@ -354,6 +354,7 @@ export function RoomPage() {
   const navigate = useNavigate();
   const { fetchRooms, deleteRoom } = useRoomStore();
   const statuses = useActivityStore(s => s.statuses);
+  const roomStreaming = useActivityStore(s => s.rooms?.[roomId] === 'streaming');
 
   const [room, setRoom] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -380,36 +381,260 @@ export function RoomPage() {
   const [elapsedMs, setElapsedMs] = useState(0);
 
   const wsRef = useRef(null);
+  const activeRoomIdRef = useRef(roomId);
+  const mountedRef = useRef(true);
   const turnStartRef = useRef(null);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
   const consumedInitialRef = useRef(null);
 
+  const mergeRoomMessages = useCallback((prev, incoming) => {
+    const items = Array.isArray(incoming) ? incoming : [incoming];
+    let next = prev;
+    for (const msg of items) {
+      if (!msg) continue;
+      if (msg.id) {
+        const idx = next.findIndex(m => m.id === msg.id);
+        if (idx >= 0) {
+          if (msg.thinkingDurationMs && !next[idx].thinkingDurationMs) {
+            if (next === prev) next = [...prev];
+            next[idx] = { ...next[idx], ...msg };
+          }
+          continue;
+        }
+      }
+      if (next === prev) next = [...prev];
+      next.push(msg);
+    }
+    return next;
+  }, []);
+
   const closeWs = useCallback(() => {
     if (wsRef.current) {
-      try { wsRef.current.close(); } catch { /* ignore */ }
+      const sock = wsRef.current;
+      sock._detached = true;
       wsRef.current = null;
+      try { sock.close(); } catch { /* ignore */ }
     }
   }, []);
 
+  const connectRoomSocket = useCallback((frame, { isAttach = false } = {}) => {
+    closeWs();
+    const targetRoomId = roomId;
+
+    const protocols = buildWebSocketProtocols();
+    const ws = protocols.length
+      ? new WebSocket(buildRoomWebSocketUrl(targetRoomId), protocols)
+      : new WebSocket(buildRoomWebSocketUrl(targetRoomId));
+    ws._detached = false;
+    wsRef.current = ws;
+
+    let finished = false;
+    let currentPriorText = '';
+    let currentRoundText = '';
+    let capturedThinkingMs = null;
+
+    const resetLive = () => {
+      finished = true;
+      setIsActive(false);
+      setActiveSpeaker(null);
+      setStreamingText('');
+      setStreamingThinking('');
+      setLiveTools([]);
+      setElapsedMs(0);
+      turnStartRef.current = null;
+      if (wsRef.current === ws) {
+        closeWs();
+      }
+    };
+
+    ws.onopen = () => {
+      if (ws._detached || wsRef.current !== ws) return;
+      if (ws.readyState === WebSocket.OPEN) ws.send(frame);
+    };
+
+    ws.onmessage = (e) => {
+      if (ws._detached || wsRef.current !== ws) return;
+      let data;
+      try { data = JSON.parse(e.data); } catch { return; }
+
+      if (data.type === 'room_snapshot') {
+        if (Array.isArray(data.completedMessages) && data.completedMessages.length > 0) {
+          setMessages(prev => mergeRoomMessages(prev, data.completedMessages));
+        }
+        currentPriorText = data.priorText || '';
+        currentRoundText = data.currentText || '';
+        capturedThinkingMs = data.thinkingDurationMs ?? null;
+        turnStartRef.current = data.startedAt || Date.now();
+        setElapsedMs(Math.max(0, Date.now() - turnStartRef.current));
+        setActiveSpeaker(data.activeSpeaker || null);
+        setStreamingThinking(data.streamingThinking || '');
+        setStreamingText(data.streamingText || '');
+        setLiveTools(Array.isArray(data.liveTools) ? [...data.liveTools] : []);
+        setIsActive(true);
+        return;
+      }
+
+      if (data.type === 'room_idle') {
+        resetLive();
+        if (data.recentlyFinished) {
+          api.getRoom(targetRoomId)
+            .then(fresh => {
+              if (!mountedRef.current || activeRoomIdRef.current !== targetRoomId || !fresh) return;
+              setRoom(fresh);
+              setMessages(Array.isArray(fresh.messages) ? fresh.messages : []);
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
+      if (data.type === 'room_user_message' && data.message) {
+        setMessages(prev => mergeRoomMessages(prev, data.message));
+      } else if (data.type === 'room_turn_start') {
+        currentPriorText = '';
+        currentRoundText = '';
+        capturedThinkingMs = null;
+        turnStartRef.current = Date.now();
+        setElapsedMs(0);
+        setStreamingThinking('');
+        setStreamingText('');
+        setLiveTools([]);
+        setIsActive(true);
+        setActiveSpeaker({
+          agentId: data.agentId,
+          agentName: data.agentName,
+          agentRole: data.agentRole,
+          agentColor: data.agentColor,
+          model: data.model,
+          turnIndex: data.turnIndex,
+          totalTurns: data.totalTurns,
+          upcomingNames: data.upcomingNames || [],
+          handoffFrom: data.handoffFrom || null,
+        });
+      } else if (data.type === 'chunk') {
+        if (data.kind === 'thinking') {
+          setStreamingThinking(prev => prev + data.content);
+        } else {
+          if (capturedThinkingMs == null && turnStartRef.current) {
+            capturedThinkingMs = Date.now() - turnStartRef.current;
+          }
+          currentRoundText += data.content;
+          setStreamingText(currentPriorText ? `${currentPriorText}\n\n${currentRoundText}` : currentRoundText);
+        }
+      } else if (data.type === 'done_partial') {
+        if (currentRoundText) {
+          currentPriorText = currentPriorText ? `${currentPriorText}\n\n${currentRoundText}` : currentRoundText;
+          setStreamingText(currentPriorText);
+        }
+        currentRoundText = '';
+      } else if (data.type === 'tool_call') {
+        setLiveTools(prev => [...prev, {
+          id: data.id ?? null,
+          name: data.name,
+          args: data.args,
+          result: null,
+          status: 'pending',
+          serverName: data.serverName ?? null,
+        }]);
+      } else if (data.type === 'tool_result') {
+        setLiveTools(prev => {
+          let matched = false;
+          return prev.map(t => {
+            if (matched || t.status !== 'pending') return t;
+            const ok = data.id != null ? t.id === data.id : t.name === data.name;
+            if (!ok) return t;
+            matched = true;
+            return { ...t, result: data.result, status: data.result?.error ? 'error' : 'done' };
+          });
+        });
+      } else if (data.type === 'room_turn_done') {
+        if (data.message) {
+          const finalThinkingMs = data.message.thinking
+            ? (capturedThinkingMs ?? (turnStartRef.current ? Date.now() - turnStartRef.current : null))
+            : null;
+          const enriched = finalThinkingMs
+            ? { ...data.message, thinkingDurationMs: finalThinkingMs }
+            : data.message;
+          setMessages(prev => mergeRoomMessages(prev, enriched));
+        }
+        capturedThinkingMs = null;
+        setStreamingThinking('');
+        setStreamingText('');
+        setLiveTools([]);
+      } else if (data.type === 'room_done') {
+        resetLive();
+        fetchRooms();
+      } else if (data.type === 'stopped') {
+        resetLive();
+      } else if (data.type === 'error') {
+        const msg = data.message || 'Room response failed';
+        setRoomError(msg);
+        toast.error(msg);
+        resetLive();
+      }
+    };
+
+    ws.onerror = () => {
+      if (finished || ws._detached || wsRef.current !== ws) return;
+      if (!isAttach) toast.error('Room connection failed');
+      resetLive();
+    };
+
+    ws.onclose = () => {
+      if (finished || ws._detached || wsRef.current !== ws) return;
+      // Unexpected drop (e.g. background browser tab disconnect): the room run
+      // continues server-side, so clear local socket state and sync fresh state.
+      resetLive();
+      api.getRoom(targetRoomId)
+        .then(fresh => {
+          if (!mountedRef.current || activeRoomIdRef.current !== targetRoomId || !fresh) return;
+          setRoom(fresh);
+          setMessages(Array.isArray(fresh.messages) ? fresh.messages : []);
+          if (!isAttach && fresh.active && !wsRef.current) {
+            setIsActive(true);
+            connectRoomSocket(JSON.stringify({ type: 'attach' }), { isAttach: true });
+          }
+        })
+        .catch(() => {});
+    };
+  }, [roomId, closeWs, fetchRooms, mergeRoomMessages]);
+
+  const attachToActiveRoom = useCallback(() => {
+    if (wsRef.current) return;
+    setRoomError(null);
+    setIsActive(true);
+    setElapsedMs(0);
+    turnStartRef.current = Date.now();
+    connectRoomSocket(JSON.stringify({ type: 'attach' }), { isAttach: true });
+  }, [connectRoomSocket]);
+
   const loadRoom = useCallback(async () => {
+    const targetRoomId = roomId;
     setLoading(true);
     try {
-      const data = await api.getRoom(roomId);
+      const data = await api.getRoom(targetRoomId);
+      if (!mountedRef.current || activeRoomIdRef.current !== targetRoomId) return;
       setRoom(data);
       setMessages(Array.isArray(data.messages) ? data.messages : []);
       const anyReasoning = (data.members || []).some(m => isReasoningCapableModel(m.model));
       setShowThinking(anyReasoning);
+      if (data.active) {
+        attachToActiveRoom();
+      }
     } catch {
+      if (!mountedRef.current || activeRoomIdRef.current !== targetRoomId) return;
       setRoom(null);
       setMessages([]);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && activeRoomIdRef.current === targetRoomId) setLoading(false);
     }
-  }, [roomId]);
+  }, [roomId, attachToActiveRoom]);
 
   useEffect(() => {
+    mountedRef.current = true;
+    activeRoomIdRef.current = roomId;
     closeWs();
     setIsActive(false);
     setActiveSpeaker(null);
@@ -419,8 +644,18 @@ export function RoomPage() {
     setTargetIds([]);
     setRoomError(null);
     loadRoom();
-    return () => closeWs();
+    return () => {
+      mountedRef.current = false;
+      closeWs();
+    };
   }, [roomId, loadRoom, closeWs]);
+
+  // Auto-attach if this room starts or is already running in the background
+  // (e.g. returned from another tab or started from a second window).
+  useEffect(() => {
+    if (!roomStreaming || isActive || wsRef.current || loading || !room) return;
+    attachToActiveRoom();
+  }, [roomStreaming, isActive, loading, room, attachToActiveRoom]);
 
   useEffect(() => {
     if (!isActive) return undefined;
@@ -520,13 +755,6 @@ export function RoomPage() {
     setElapsedMs(0);
     turnStartRef.current = Date.now();
 
-    closeWs();
-    const protocols = buildWebSocketProtocols();
-    const ws = protocols.length
-      ? new WebSocket(buildRoomWebSocketUrl(roomId), protocols)
-      : new WebSocket(buildRoomWebSocketUrl(roomId));
-    wsRef.current = ws;
-
     const frame = JSON.stringify({
       type: 'room_chat',
       content: trimmed,
@@ -535,127 +763,8 @@ export function RoomPage() {
       reasoning: showThinking,
     });
 
-    let finished = false;
-    let currentPriorText = '';
-    let currentRoundText = '';
-    let capturedThinkingMs = null;
-
-    const resetLive = () => {
-      finished = true;
-      setIsActive(false);
-      setActiveSpeaker(null);
-      setStreamingText('');
-      setStreamingThinking('');
-      setLiveTools([]);
-      setElapsedMs(0);
-      turnStartRef.current = null;
-      closeWs();
-    };
-
-    ws.onopen = () => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(frame);
-    };
-
-    ws.onmessage = (e) => {
-      let data;
-      try { data = JSON.parse(e.data); } catch { return; }
-
-      if (data.type === 'room_user_message' && data.message) {
-        setMessages(prev => [...prev, data.message]);
-      } else if (data.type === 'room_turn_start') {
-        currentPriorText = '';
-        currentRoundText = '';
-        capturedThinkingMs = null;
-        turnStartRef.current = Date.now();
-        setElapsedMs(0);
-        setStreamingThinking('');
-        setStreamingText('');
-        setLiveTools([]);
-        setActiveSpeaker({
-          agentId: data.agentId,
-          agentName: data.agentName,
-          agentRole: data.agentRole,
-          agentColor: data.agentColor,
-          model: data.model,
-          turnIndex: data.turnIndex,
-          totalTurns: data.totalTurns,
-          upcomingNames: data.upcomingNames || [],
-          handoffFrom: data.handoffFrom || null,
-        });
-      } else if (data.type === 'chunk') {
-        if (data.kind === 'thinking') {
-          setStreamingThinking(prev => prev + data.content);
-        } else {
-          if (capturedThinkingMs == null && turnStartRef.current) {
-            capturedThinkingMs = Date.now() - turnStartRef.current;
-          }
-          currentRoundText += data.content;
-          setStreamingText(currentPriorText ? `${currentPriorText}\n\n${currentRoundText}` : currentRoundText);
-        }
-      } else if (data.type === 'done_partial') {
-        if (currentRoundText) {
-          currentPriorText = currentPriorText ? `${currentPriorText}\n\n${currentRoundText}` : currentRoundText;
-          setStreamingText(currentPriorText);
-        }
-        currentRoundText = '';
-      } else if (data.type === 'tool_call') {
-        setLiveTools(prev => [...prev, {
-          id: data.id ?? null,
-          name: data.name,
-          args: data.args,
-          result: null,
-          status: 'pending',
-          serverName: data.serverName ?? null,
-        }]);
-      } else if (data.type === 'tool_result') {
-        setLiveTools(prev => {
-          let matched = false;
-          return prev.map(t => {
-            if (matched || t.status !== 'pending') return t;
-            const ok = data.id != null ? t.id === data.id : t.name === data.name;
-            if (!ok) return t;
-            matched = true;
-            return { ...t, result: data.result, status: data.result?.error ? 'error' : 'done' };
-          });
-        });
-      } else if (data.type === 'room_turn_done') {
-        if (data.message) {
-          const finalThinkingMs = data.message.thinking
-            ? (capturedThinkingMs ?? (turnStartRef.current ? Date.now() - turnStartRef.current : null))
-            : null;
-          const enriched = finalThinkingMs
-            ? { ...data.message, thinkingDurationMs: finalThinkingMs }
-            : data.message;
-          setMessages(prev => [...prev, enriched]);
-        }
-        capturedThinkingMs = null;
-        setStreamingThinking('');
-        setStreamingText('');
-        setLiveTools([]);
-      } else if (data.type === 'room_done') {
-        resetLive();
-        fetchRooms();
-      } else if (data.type === 'stopped') {
-        resetLive();
-      } else if (data.type === 'error') {
-        const msg = data.message || 'Room response failed';
-        setRoomError(msg);
-        toast.error(msg);
-        resetLive();
-      }
-    };
-
-    ws.onerror = () => {
-      if (finished) return;
-      toast.error('Room connection failed');
-      resetLive();
-    };
-
-    ws.onclose = () => {
-      if (finished) return;
-      resetLive();
-    };
-  }, [isActive, room, activeMembers.length, roomId, targetIds, showThinking, closeWs, fetchRooms]);
+    connectRoomSocket(frame, { isAttach: false });
+  }, [isActive, room, activeMembers.length, targetIds, showThinking, connectRoomSocket]);
 
   // Auto-send initialPrompt forwarded from Home's prompt-first command bar
   useEffect(() => {

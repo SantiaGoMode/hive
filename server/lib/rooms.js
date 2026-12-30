@@ -5,6 +5,7 @@ const { getToolDefinitions, executeTool, readMemory, readShared } = require('./a
 const { getOllamaUrl } = require('./ollamaUrl');
 const mcpManager = require('./mcpClient');
 const activity = require('./activityTracker');
+const roomRuns = require('./roomRuns');
 const providers = require('./providers');
 const { buildSystemPrompt, formatCurrentDate } = require('./systemPrompt');
 const { runAgentLoop } = require('./agentLoop');
@@ -115,6 +116,7 @@ function createRoom({ name, topic = '', member_ids = [] }) {
     INSERT INTO chat_rooms (id, name, topic, member_ids, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(id, String(name).trim(), String(topic || '').trim(), JSON.stringify(cleanMemberIds), now, now);
+  activity.roomsChanged(id);
   return getRoom(id);
 }
 
@@ -131,15 +133,19 @@ function updateRoom(roomId, updates = {}) {
     UPDATE chat_rooms SET name = ?, topic = ?, member_ids = ?, updated_at = ?
     WHERE id = ?
   `).run(name, topic, JSON.stringify(memberIds), now, roomId);
+  activity.roomsChanged(roomId);
   return getRoom(roomId);
 }
 
 function deleteRoom(roomId) {
+  roomRuns.stopRun(roomId);
   const res = db.prepare('DELETE FROM chat_rooms WHERE id = ?').run(roomId);
+  if (res.changes > 0) activity.roomsChanged(roomId);
   return res.changes > 0;
 }
 
 function clearRoomMessages(roomId) {
+  roomRuns.stopRun(roomId);
   const existing = db.prepare('SELECT id FROM chat_rooms WHERE id = ?').get(roomId);
   if (!existing) return false;
   db.prepare('DELETE FROM chat_room_messages WHERE room_id = ?').run(roomId);

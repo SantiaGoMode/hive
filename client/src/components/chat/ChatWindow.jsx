@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
   Send, Square, Copy, Check, ChevronDown, ChevronUp, Wrench, CheckCircle,
   XCircle, Loader, Paperclip, X, Image, FileText, Zap, AlertTriangle, Brain,
-  Sparkles,
+  Sparkles, Hash, ArrowUpRight,
 } from 'lucide-react';
 import { CHIEF_ID, isWorkerTool, formatDuration } from '../../lib/chiefOfStaff';
 import { LiveTeamBoard, ParallelResultGroup } from './TeamActivityBoard';
 import { useAgentStore } from '../../stores/agentStore';
+import { useRoomStore } from '../../stores/roomStore';
 import { useActivityStore } from '../../stores/activityStore';
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { Button } from '../ui/Button';
@@ -107,12 +109,65 @@ function formatToolResult(result) {
 function assignmentLabel(name, args, result) {
   switch (name) {
     case 'list_team': return 'Team roster';
+    case 'list_models': return 'Available models';
+    case 'list_group_chats': return 'Group chats';
+    case 'get_coworker': return result?.coworker?.name || args?.coworker || 'Coworker details';
     case 'delegate_task': return result?.name || args?.coworker || 'Coworker';
     case 'spawn_specialist': return result?.name || args?.role || 'Coworker';
     case 'run_parallel': return `Parallel team (${result?.results?.length || args?.assignments?.length || 0})`;
-    case 'hire_coworker': return (result?.hired ? 'Hired ' : 'Hire ') + (args?.name || 'coworker');
+    case 'hire_coworker': return (result?.hired ? 'Hired ' : 'Hire ') + (result?.name || args?.name || 'coworker');
+    case 'update_coworker': return (result?.updated ? 'Updated ' : 'Update ') + (result?.name || args?.coworker || 'coworker');
+    case 'delete_coworker': return (result?.deleted ? 'Deleted ' : 'Delete ') + (result?.name || args?.coworker || 'coworker');
+    case 'delete_group_chat': return (result?.deleted ? 'Deleted room ' : 'Delete room ') + (result?.name || args?.room || '');
     default: return null;
   }
+}
+
+function RoomCreatedCard({ args, result, pending = false }) {
+  const inRouter = useInRouterContext();
+  const roomName = result?.name || args?.name || 'Group chat';
+  const topic = result?.topic || args?.topic || '';
+  const members = Array.isArray(result?.members) ? result.members : [];
+  const roomUrl = result?.room_id ? `/room/${result.room_id}` : (result?.url || null);
+  const openBtnClass = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-blue-300 text-xs font-medium transition-colors shrink-0';
+
+  return (
+    <div className="mt-1.5 rounded-xl border border-[var(--hive-border)] bg-[var(--hive-surface)] px-3 py-2.5 text-xs space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {pending
+            ? <Loader size={13} className="text-blue-400 animate-spin shrink-0" />
+            : result?.error
+              ? <AlertTriangle size={13} className="text-amber-400 shrink-0" />
+              : <Hash size={13} className="text-emerald-400 shrink-0" />}
+          <span className="font-medium text-gray-100 truncate">{roomName}</span>
+          {!pending && !result?.error && (
+            <span className="text-[11px] text-emerald-400/90 shrink-0">Group chat ready</span>
+          )}
+        </div>
+        {!pending && !result?.error && roomUrl && (
+          inRouter
+            ? <Link to={roomUrl} className={openBtnClass}>Open room <ArrowUpRight size={12} /></Link>
+            : <a href={roomUrl} className={openBtnClass}>Open room <ArrowUpRight size={12} /></a>
+        )}
+      </div>
+      {topic && <p className="text-gray-400">{topic}</p>}
+      {result?.error && <p className="text-red-400">{result.error}</p>}
+      {members.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {members.map(m => (
+            <span
+              key={m.id || m.name}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--hive-bg)] border border-[var(--hive-border)] text-[11px] text-gray-300"
+            >
+              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: m.avatar_color || '#d97706' }} />
+              {m.name}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // A stopped turn has no collective tool_result. Keep any individual answers
@@ -132,7 +187,18 @@ function stoppedTool(tool, index, workers) {
 function AssignmentCard({ name, args, result, pending = false, durationMs = null }) {
   const brief = args?.task || args?.instructions;
   const roster = result?.coworkers?.map(a => [a.name, a.role, a.model].filter(Boolean).join(' · ')).join('\n');
-  const detail = result?.error || result?.response || roster || (result?.coworkers ? 'No coworkers with a model yet.' : result?.role);
+  const modelList = result?.models?.map(m => m.id).join(', ');
+  const roomList = result?.rooms?.map(r => `#${r.name}${r.members?.length ? ` (${r.members.map(m => m.name).join(', ')})` : ''}`).join('\n');
+  const coworkerSummary = result?.coworker
+    ? [result.coworker.role, result.coworker.model, result.coworker.tools?.join(', ')].filter(Boolean).join(' · ')
+    : null;
+  const changeSummary = result?.updated
+    ? [result.role, result.model, result.tools?.length ? `tools: ${result.tools.join(', ')}` : null].filter(Boolean).join(' · ')
+    : result?.deleted
+      ? 'Removed'
+      : null;
+  const detail = result?.error || result?.response || roster || modelList || roomList || coworkerSummary || changeSummary
+    || (result?.coworkers ? 'No coworkers yet.' : result?.rooms ? 'No group chats yet.' : result?.role);
   return (
     <details className="mt-1.5 rounded-xl border border-[var(--hive-border)] bg-[var(--hive-surface)] text-xs">
       <summary className="flex items-center gap-2 px-3 py-2.5 cursor-pointer">
@@ -165,6 +231,9 @@ function ToolCallCard({ name, args, result, serverName, durationMs }) {
   const mediaUrl = useAuthenticatedUrl(media?.url);
   if (name === 'run_parallel') {
     return <ParallelResultGroup args={args} result={result} />;
+  }
+  if (name === 'create_group_chat' || name === 'update_group_chat') {
+    return <RoomCreatedCard args={args} result={result} />;
   }
   if (assignmentLabel(name, args, result)) {
     return <AssignmentCard name={name} args={args} result={result} durationMs={durationMs} />;
@@ -227,6 +296,9 @@ function ToolCallCard({ name, args, result, serverName, durationMs }) {
 function ActiveToolCall({ name, args, result, status, subAgent, serverName }) {
   const [open, setOpen] = useState(false);
   const { displayName, mcpServer } = parseMcpToolName(name, serverName);
+  if (name === 'create_group_chat' || name === 'update_group_chat') {
+    return <RoomCreatedCard args={args} result={result} pending={status === 'pending'} />;
+  }
   if (assignmentLabel(name, args, result)) {
     return <AssignmentCard name={name} args={args} result={result} pending={status === 'pending'} />;
   }
@@ -774,8 +846,23 @@ export function ChatWindow({
         setNowMs(now);
         setElapsedMs(Math.max(0, now - startedAt));
         setPhase(data.phase || 'streaming');
-        if (workers.some(w => w.created)) {
+        if (
+          workers.some(w => w.created)
+          || currentTools.some(t =>
+            ((t.name === 'create_group_chat' || t.name === 'update_group_chat') && t.result?.new_coworkers?.length)
+            || (t.name === 'hire_coworker' && t.result?.hired)
+            || (t.name === 'update_coworker' && t.result?.updated)
+            || (t.name === 'delete_coworker' && t.result?.deleted),
+          )
+        ) {
           useAgentStore.getState().fetchAgents();
+        }
+        if (currentTools.some(t =>
+          (t.name === 'create_group_chat' && t.result?.created)
+          || (t.name === 'update_group_chat' && t.result?.updated)
+          || (t.name === 'delete_group_chat' && t.result?.deleted),
+        )) {
+          useRoomStore.getState().fetchRooms();
         }
         return;
       }
@@ -929,9 +1016,19 @@ export function ChatWindow({
       } else if (data.type === 'tool_result') {
         if (
           (data.name === 'hire_coworker' && data.result?.hired)
+          || (data.name === 'update_coworker' && data.result?.updated)
+          || (data.name === 'delete_coworker' && data.result?.deleted)
           || (data.name === 'run_parallel' && Array.isArray(data.result?.results) && data.result.results.some(r => r.created))
+          || ((data.name === 'create_group_chat' || data.name === 'update_group_chat') && Array.isArray(data.result?.new_coworkers) && data.result.new_coworkers.length > 0)
         ) {
           useAgentStore.getState().fetchAgents();
+        }
+        if (
+          (data.name === 'create_group_chat' && data.result?.created)
+          || (data.name === 'update_group_chat' && data.result?.updated)
+          || (data.name === 'delete_group_chat' && data.result?.deleted)
+        ) {
+          useRoomStore.getState().fetchRooms();
         }
         let matched = false;
         currentTools = liveToolsRef.current.map(t => {

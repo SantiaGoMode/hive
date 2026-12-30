@@ -201,11 +201,12 @@ function toAiSdkTools(toolDefs) {
 }
 
 // Conservative upper bound on prompt + tool-schema tokens so we never shrink
-// a turn that needs the full window. ASCII prose and JSON schemas average ~4
-// bytes/token (2.5 leaves wide headroom for code/punctuation); non-ASCII UTF-8
-// bytes count 1:1 to stay safe under byte-fallback BPE tokenizers.
-function conservativePromptTokens(messages, tools) {
-  const raw = JSON.stringify([messages, tools]);
+// a turn that needs the full window. ASCII messages average ~4 bytes/token
+// (2.5 leaves headroom for code/punctuation), JSON tool schemas average ~4.5
+// bytes/token (3 leaves ~1.5x headroom), and non-ASCII UTF-8 bytes count 1:1
+// to stay safe under byte-fallback BPE tokenizers.
+function conservativeJsonTokens(value, asciiBytesPerToken) {
+  const raw = JSON.stringify(value);
   const totalBytes = Buffer.byteLength(raw);
   let nonAsciiBytes = 0;
   for (let i = 0; i < raw.length; i++) {
@@ -227,7 +228,11 @@ function conservativePromptTokens(messages, tools) {
     }
   }
   const asciiBytes = totalBytes - nonAsciiBytes;
-  return Math.ceil(asciiBytes / 2.5) + nonAsciiBytes;
+  return Math.ceil(asciiBytes / asciiBytesPerToken) + nonAsciiBytes;
+}
+
+function conservativePromptTokens(messages, tools) {
+  return conservativeJsonTokens(messages, 2.5) + (tools ? conservativeJsonTokens(tools, 3) : 0);
 }
 
 // A pair of 32K KV caches can push even two 7–8B runners out of unified

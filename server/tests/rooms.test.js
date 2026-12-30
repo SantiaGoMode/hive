@@ -265,4 +265,118 @@ describe('Rooms @mention routing and multi-coworker turn orchestration', () => {
     assert.equal(res.body.avg_tps, 25.5);
     assert.ok(res.body.last_active);
   });
+
+  it('keeps a room turn running in the background across socket detach and replays snapshot on re-attach', async () => {
+    const roomRuns = require('../lib/roomRuns');
+    const activity = require('../lib/activityTracker');
+    const a1 = writeAgent(null, { name: 'Iris Morgan', persona_role: 'Research Analyst', model: 'qwen3:8b' });
+    const a2 = writeAgent(null, { name: 'Sam Patel', persona_role: 'Software Engineer', model: 'qwen3:8b' });
+    createdAgents.push(a1.id, a2.id);
+
+    const room = rooms.createRoom({ name: 'bg-room', member_ids: [a1.id, a2.id] });
+    createdRooms.push(room.id);
+
+    const makeSocket = () => ({ readyState: 1, OPEN: 1, frames: [], send(raw) { this.frames.push(JSON.parse(raw)); } });
+    const ws1 = makeSocket();
+    const ws2 = makeSocket();
+
+    let releaseFirst;
+    const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+    let startedFirst;
+    const firstHasStarted = new Promise(resolve => { startedFirst = resolve; });
+
+    let call = 0;
+    async function* gatedStreamChat() {
+      call += 1;
+      if (call === 1) {
+        yield { type: 'thinking', delta: 'Considering the greeting carefully...' };
+        startedFirst();
+        await firstGate;
+        yield { type: 'content', delta: 'Hello from Iris!' };
+        yield { type: 'done', reason: 'stop', stats: { tps: 20 } };
+      } else {
+        yield { type: 'content', delta: 'Hello from Sam too!' };
+        yield { type: 'done', reason: 'stop', stats: { tps: 22 } };
+      }
+    }
+
+    const run = roomRuns.startRun({
+      roomId: room.id,
+      ws: ws1,
+      execute: (channel) => rooms.runRoomChatTurn(channel, room.id, { content: 'Hello everyone', reasoning: true }, {
+        streamChat: gatedStreamChat,
+      }),
+    });
+
+    await firstHasStarted;
+
+    // Simulate switching away to another tab: ws1 closes/detaches WITHOUT aborting.
+    roomRuns.detachSubscriber(room.id, ws1);
+    assert.equal(roomRuns.hasActiveRun(room.id), true);
+    assert.ok(activity.getActiveRooms().includes(room.id));
+
+    // REST GET /api/rooms/:id reports active: true while running in background.
+    const liveRes = await authed(request(app).get(`/api/rooms/${room.id}`));
+    assert.equal(liveRes.status, 200);
+    assert.equal(liveRes.body.active, true);
+
+    // User returns on ws2: receives room_snapshot with active speaker + accumulated thinking.
+    const attached = roomRuns.attachSubscriber(room.id, ws2);
+    assert.equal(attached, true);
+    const snap = ws2.frames.find(f => f.type === 'room_snapshot');
+    assert.ok(snap);
+    assert.equal(snap.roomId, room.id);
+    assert.equal(snap.activeSpeaker.agentName, 'Iris Morgan');
+    assert.equal(snap.streamingThinking, 'Considering the greeting carefully...');
+    assert.equal(snap.completedMessages.length, 1);
+
+    // Release gate: both Iris and Sam finish and stream live to ws2, persisting to SQLite.
+    releaseFirst();
+    await run.promise;
+
+    assert.equal(roomRuns.hasActiveRun(room.id), false);
+    assert.ok(!activity.getActiveRooms().includes(room.id));
+    assert.equal(ws2.frames.at(-1).type, 'room_done');
+    const persisted = rooms.getRoom(room.id);
+    assert.equal(persisted.messages.length, 3);
+    assert.equal(persisted.messages[1].content, 'Hello from Iris!');
+    assert.equal(persisted.messages[2].content, 'Hello from Sam too!');
+
+    // Attaching after completion returns room_idle with recentlyFinished: true.
+    const ws3 = makeSocket();
+    assert.equal(roomRuns.attachSubscriber(room.id, ws3), false);
+    assert.deepEqual(ws3.frames[0], { type: 'room_idle', roomId: room.id, recentlyFinished: true });
+  });
+
+  it('stops a background room run cleanly when stopRun is called explicitly', async () => {
+    const roomRuns = require('../lib/roomRuns');
+    const a1 = writeAgent(null, { name: 'Stop Target', model: 'qwen3:8b' });
+    createdAgents.push(a1.id);
+    const room = rooms.createRoom({ name: 'stop-room', member_ids: [a1.id] });
+    createdRooms.push(room.id);
+
+    const ws = { readyState: 1, OPEN: 1, frames: [], send(raw) { this.frames.push(JSON.parse(raw)); } };
+    let started;
+    const hasStarted = new Promise(resolve => { started = resolve; });
+
+    const run = roomRuns.startRun({
+      roomId: room.id,
+      ws,
+      execute: (channel) => rooms.runRoomChatTurn(channel, room.id, { content: 'Take your time' }, {
+        async *streamChat(_model, { signal }) {
+          started();
+          await new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+          });
+        },
+      }),
+    });
+
+    await hasStarted;
+    assert.equal(roomRuns.stopRun(room.id), true);
+    await run.promise;
+
+    assert.equal(roomRuns.hasActiveRun(room.id), false);
+    assert.equal(ws.frames.at(-1).type, 'stopped');
+  });
 });

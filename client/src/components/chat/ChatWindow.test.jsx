@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { ChatWindow } from './ChatWindow';
 import { useAgentStore } from '../../stores/agentStore';
+import { useRoomStore } from '../../stores/roomStore';
 import { useActivityStore } from '../../stores/activityStore';
 
 // ── Mock WebSocket ────────────────────────────────────────────────────────────
@@ -433,5 +434,79 @@ describe('ChatWindow streaming state machine', () => {
     });
 
     expect(screen.getByText('Final combined synthesis.')).toBeTruthy();
+  });
+
+  it('renders a clickable group chat card and refreshes rooms and agents on create_group_chat', async () => {
+    const fetchRoomsSpy = vi.spyOn(useRoomStore.getState(), 'fetchRooms').mockResolvedValue();
+    const fetchAgentsSpy = vi.spyOn(useAgentStore.getState(), 'fetchAgents').mockResolvedValue();
+    try {
+      render(<ChatWindow agent={{ ...AGENT, id: 'chief-of-staff' }} />);
+      const ws = await sendMessage('Create a group chat with 2 coworkers');
+
+      await act(async () => {
+        ws.serverSend({ type: 'done_partial' });
+        ws.serverSend({
+          type: 'tool_call',
+          id: 'room-1',
+          name: 'create_group_chat',
+          args: { name: 'Launch Sync', topic: 'Plan launch', members: ['Steward', 'Brand Designer'] },
+        });
+        ws.serverSend({
+          type: 'tool_result',
+          id: 'room-1',
+          name: 'create_group_chat',
+          result: {
+            created: true,
+            room_id: 'rm42',
+            name: 'Launch Sync',
+            topic: 'Plan launch',
+            url: '/room/rm42',
+            members: [
+              { id: 'a-steward', name: 'Steward', role: 'Executive Assistant', avatar_color: '#f59e0b' },
+              { id: 'a-brand', name: 'Brand Designer', role: 'Brand Designer', avatar_color: '#8b5cf6' },
+            ],
+            new_coworkers: [{ id: 'a-brand', name: 'Brand Designer', role: 'Brand Designer' }],
+          },
+        });
+        ws.serverSend({ type: 'chunk', content: 'Created [Launch Sync](/room/rm42).' });
+        ws.serverSend({ type: 'done', sessionId: 'sess-room' });
+      });
+
+      expect(fetchRoomsSpy).toHaveBeenCalled();
+      expect(fetchAgentsSpy).toHaveBeenCalled();
+      expect(screen.getByText('Group chat ready')).toBeTruthy();
+      expect(screen.getByText('Steward')).toBeTruthy();
+      expect(screen.getByText('Brand Designer')).toBeTruthy();
+      const openLink = screen.getByRole('link', { name: /Open room/i });
+      expect(openLink.getAttribute('href')).toBe('/room/rm42');
+    } finally {
+      fetchRoomsSpy.mockRestore();
+      fetchAgentsSpy.mockRestore();
+    }
+  });
+
+  it('refreshes agents and renders clean cards on update_coworker and delete_coworker', async () => {
+    const fetchAgentsSpy = vi.spyOn(useAgentStore.getState(), 'fetchAgents').mockResolvedValue();
+    try {
+      render(<ChatWindow agent={{ ...AGENT, id: 'chief-of-staff' }} />);
+      const ws = await sendMessage('Update Alice and remove Bob');
+
+      await act(async () => {
+        ws.serverSend({ type: 'done_partial' });
+        ws.serverSend({ type: 'tool_call', id: 'u1', name: 'update_coworker', args: { coworker: 'Alice', model: 'gemma4:e4b' } });
+        ws.serverSend({ type: 'tool_result', id: 'u1', name: 'update_coworker', result: { updated: true, id: 'a-alice', name: 'Alice', model: 'gemma4:e4b' } });
+        ws.serverSend({ type: 'tool_call', id: 'd1', name: 'delete_coworker', args: { coworker: 'Bob' } });
+        ws.serverSend({ type: 'tool_result', id: 'd1', name: 'delete_coworker', result: { deleted: true, id: 'a-bob', name: 'Bob' } });
+        ws.serverSend({ type: 'chunk', content: 'Updated Alice and removed Bob.' });
+        ws.serverSend({ type: 'done', sessionId: 'sess-mgmt' });
+      });
+
+      expect(fetchAgentsSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Updated Alice')).toBeTruthy();
+      expect(screen.getByText('Deleted Bob')).toBeTruthy();
+      expect(screen.getByText('Updated Alice and removed Bob.')).toBeTruthy();
+    } finally {
+      fetchAgentsSpy.mockRestore();
+    }
   });
 });

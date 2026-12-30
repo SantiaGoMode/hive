@@ -42,7 +42,7 @@ describe('OpenBot-style 2-tier Layout shell', () => {
     expect(screen.getByText('engineering')).toBeTruthy();
     expect(screen.getByText('Iris Morgan')).toBeTruthy();
     expect(screen.getByText('Sam Patel')).toBeTruthy();
-    expect(screen.getByText('v2.1')).toBeTruthy();
+    expect(screen.getByText('v2.2')).toBeTruthy();
 
     await waitFor(() => {
       expect(screen.getByText('Q4 architecture review')).toBeTruthy();

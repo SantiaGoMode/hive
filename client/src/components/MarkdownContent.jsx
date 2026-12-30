@@ -1,5 +1,6 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Link, useInRouterContext } from 'react-router-dom';
 
 const ROOT_CLASS = [
   'max-w-none text-sm leading-relaxed text-slate-800 dark:text-gray-100',
@@ -7,7 +8,14 @@ const ROOT_CLASS = [
   '[&_li>p:first-child]:mt-0 [&_li>p:last-child]:mb-0',
 ].join(' ');
 
+const LINK_CLASS = 'text-blue-700 underline underline-offset-2 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200';
+
+function isInternalAppLink(href) {
+  return typeof href === 'string' && href.startsWith('/') && !href.startsWith('//');
+}
+
 export function MarkdownContent({ children }) {
+  const inRouter = useInRouterContext();
   return (
     <div className={ROOT_CLASS}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
@@ -20,7 +28,13 @@ export function MarkdownContent({ children }) {
         h2: ({ children: kids }) => <h2 className="mb-2 mt-4 text-sm font-semibold leading-snug text-slate-950 dark:text-gray-50">{kids}</h2>,
         h3: ({ children: kids }) => <h3 className="mb-1.5 mt-3 text-sm font-semibold leading-snug text-slate-950 dark:text-gray-50">{kids}</h3>,
         h4: ({ children: kids }) => <h4 className="mb-1.5 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-gray-300">{kids}</h4>,
-        a: ({ href, children: kids }) => <a href={href} target="_blank" rel="noreferrer" className="text-blue-700 underline underline-offset-2 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200">{kids}</a>,
+        a: ({ href, children: kids }) => (
+          isInternalAppLink(href)
+            ? (inRouter
+                ? <Link to={href} className={LINK_CLASS}>{kids}</Link>
+                : <a href={href} className={LINK_CLASS}>{kids}</a>)
+            : <a href={href} target="_blank" rel="noreferrer" className={LINK_CLASS}>{kids}</a>
+        ),
         blockquote: ({ children: kids }) => <blockquote className="my-2 border-l-2 border-slate-300 pl-3 text-slate-600 dark:border-gray-600 dark:text-gray-300">{kids}</blockquote>,
         hr: () => <div className="my-3 border-t border-slate-200 dark:border-gray-700" />,
         table: ({ children: kids }) => <div className="my-2 overflow-x-auto"><table className="min-w-full border-collapse text-xs">{kids}</table></div>,

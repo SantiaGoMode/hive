@@ -14,6 +14,7 @@ const { resolveContextBudget } = require('./contextManager');
 const { createChiefTurn } = require('./chiefOfStaff');
 const { runRoomChatTurn } = require('./rooms');
 const chatRuns = require('./chatRuns');
+const roomRuns = require('./roomRuns');
 
 const MAX_TOOL_ROUNDS = 25;
 
@@ -136,7 +137,12 @@ async function runChatLoop(ws, agentId, clientMessages, model, sessionId, deps =
     enabledGroups.push('skills');
   }
   const chief = createChiefTurn(agent, { ollamaUrl, ws, runWorker: deps.runWorker });
-  const tools = [...getToolDefinitions(enabledGroups), ...(chief?.definitions || [])];
+  const baseTools = getToolDefinitions(enabledGroups);
+  const chiefToolNames = new Set((chief?.definitions || []).map(t => t.function?.name).filter(Boolean));
+  const tools = [
+    ...baseTools.filter(t => !chiefToolNames.has(t.function?.name)),
+    ...(chief?.definitions || []),
+  ];
 
   const memory = readMemory(agent?.workspace);
   const shared = readShared(null);
@@ -349,6 +355,7 @@ function createWebSocketServer(server, authOptions = {}) {
 
       if (payload.type === 'stop') {
         if (isRoom) {
+          roomRuns.stopRun(targetId);
           if (ws._abortCtrl) { ws._abortCtrl.abort(); ws._abortCtrl = null; }
         } else {
           chatRuns.stopRun(targetId);
@@ -357,22 +364,31 @@ function createWebSocketServer(server, authOptions = {}) {
         return;
       }
 
-      if (!isRoom && payload.type === 'attach') {
-        chatRuns.attachSubscriber(targetId, ws, payload.sessionId || null);
+      if (payload.type === 'attach') {
+        if (isRoom) {
+          roomRuns.attachSubscriber(targetId, ws);
+        } else {
+          chatRuns.attachSubscriber(targetId, ws, payload.sessionId || null);
+        }
         return;
       }
 
       if (isRoom && payload.type === 'room_chat') {
-        if (ws._abortCtrl) {
+        if (roomRuns.hasActiveRun(targetId)) {
           ws.send(JSON.stringify({ type: 'error', message: 'A team response is already in progress. Stop it before sending another message.' }));
           return;
         }
-        await runRoomChatTurn(ws, targetId, {
-          content: payload.content,
-          attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
-          targetAgentIds: Array.isArray(payload.targetAgentIds) ? payload.targetAgentIds : null,
-          ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
+        const run = roomRuns.startRun({
+          roomId: targetId,
+          ws,
+          execute: (channel) => runRoomChatTurn(channel, targetId, {
+            content: payload.content,
+            attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
+            targetAgentIds: Array.isArray(payload.targetAgentIds) ? payload.targetAgentIds : null,
+            ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
+          }),
         });
+        await run.promise;
         return;
       }
 
@@ -404,7 +420,9 @@ function createWebSocketServer(server, authOptions = {}) {
 
     ws.on('close', () => {
       if (isRoom) {
-        if (ws._abortCtrl) { ws._abortCtrl.abort(); ws._abortCtrl = null; }
+        // Navigating away or switching tabs must not kill an in-flight room turn;
+        // detach this viewer so coworkers finish thinking/replying in the background.
+        roomRuns.detachSubscriber(targetId, ws);
       } else {
         // Navigating away or dropping a tab must not kill an in-flight turn;
         // detach this viewer so the agent & parallel coworkers finish cleanly.

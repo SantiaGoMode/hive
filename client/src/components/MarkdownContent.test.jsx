@@ -55,4 +55,16 @@ describe('MarkdownContent', () => {
     expect(container.querySelectorAll('th').length).toBe(2);
     expect(container.querySelectorAll('td').length).toBe(2);
   });
+
+  it('keeps internal app links in-app while external links open in a new tab', () => {
+    const { container } = render(
+      <MarkdownContent>{'Open [Launch Sync](/room/rm42) or read [Docs](https://example.com).'}</MarkdownContent>,
+    );
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links).toHaveLength(2);
+    expect(links[0].getAttribute('href')).toBe('/room/rm42');
+    expect(links[0].getAttribute('target')).toBeNull();
+    expect(links[1].getAttribute('href')).toBe('https://example.com');
+    expect(links[1].getAttribute('target')).toBe('_blank');
+  });
 });

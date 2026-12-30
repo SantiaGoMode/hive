@@ -858,7 +858,7 @@ export function AgentEditor({ open, onClose, agent, initialValues }) {
         )}
       </div>
 
-      <div className="sticky bottom-0 -mx-6 -mb-6 mt-6 flex justify-end gap-3 border-t border-gray-700 bg-gray-900/95 px-6 py-4 backdrop-blur">
+      <div className="sticky -bottom-6 -mx-6 -mb-6 mt-6 flex justify-end gap-3 border-t border-gray-700 bg-gray-900/95 px-6 py-4 backdrop-blur">
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         {staffCreateMode ? (
           <Button onClick={handleCreateFromStaffProfile} disabled={staffCreating || !staffProfileId}>

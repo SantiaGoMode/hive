@@ -8,12 +8,15 @@ describe('light theme CSS overrides', () => {
     expect(css).toContain('html.light .bg-gray-950\\/40');
     expect(css).toContain('html.light .bg-gray-950\\/50');
     expect(css).toContain('html.light .bg-gray-900\\/30');
+    expect(css).toContain('html.light .bg-gray-900\\/95');
     expect(css).toContain('html.light .bg-gray-800\\/30');
+    expect(css).toContain('html.light .bg-gray-800\\/70');
     expect(css).toContain('html.light .bg-\\[\\#0f1117\\]\\/60');
   });
 
-  it('remaps the lightest gray text token for dark-first components', () => {
+  it('remaps the lightest gray text tokens and their opacity variants for dark-first components', () => {
     expect(css).toContain('html.light .text-gray-50');
+    expect(css).toContain('html.light [class*="text-gray-300/"]');
   });
 
   it('darkens colored text via substring selectors so opacity variants are caught', () => {

@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { ACTIVITY_WS_URL, buildWebSocketProtocols } from '../lib/api';
 
-// Activity includes room and delegated work. Only direct chats can be resumed.
+// Activity tracks streaming coworkers, active direct chats, active rooms, and live worker jobs.
 export const useActivityStore = create(() => ({
   statuses: {},
   chats: {},
+  rooms: {},
   jobs: {},
 }));
 
@@ -18,16 +19,46 @@ export function applyActivityFrame(data) {
       return;
     }
 
+    if (payload.type === 'rooms_changed') {
+      window.dispatchEvent(new CustomEvent('hive:rooms-changed', { detail: payload }));
+      return;
+    }
+
+    if (payload.type === 'agents_changed') {
+      window.dispatchEvent(new CustomEvent('hive:agents-changed', { detail: payload }));
+      return;
+    }
+
     if (payload.type === 'activity_snapshot') {
       const nextStatuses = {};
       for (const id of payload.active || []) {
         if (id) nextStatuses[id] = 'streaming';
       }
+      const nextRooms = {};
+      for (const id of payload.rooms || []) {
+        if (id) nextRooms[id] = 'streaming';
+      }
       const nextJobs = {};
       for (const job of payload.jobs || []) {
         if (job?.jobId) nextJobs[job.jobId] = job;
       }
-      useActivityStore.setState({ statuses: nextStatuses, jobs: nextJobs, chats: payload.chats || {} });
+      useActivityStore.setState({
+        statuses: nextStatuses,
+        jobs: nextJobs,
+        chats: payload.chats || {},
+        rooms: nextRooms,
+      });
+      return;
+    }
+
+    if (payload.type === 'room_activity') {
+      if (!payload.roomId) return;
+      useActivityStore.setState(state => {
+        const nextRooms = { ...(state.rooms || {}) };
+        if (payload.status === 'streaming') nextRooms[payload.roomId] = 'streaming';
+        else delete nextRooms[payload.roomId];
+        return { rooms: nextRooms };
+      });
       return;
     }
 

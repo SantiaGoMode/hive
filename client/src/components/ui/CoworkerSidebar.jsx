@@ -25,6 +25,7 @@ export function CoworkerSidebar({ onCollapse }) {
   const coworkers = agents.filter(a => a.id !== CHIEF_ID);
   const { rooms, fetchRooms } = useRoomStore();
   const statuses = useActivityStore(s => s.statuses);
+  const activeRooms = useActivityStore(s => s.rooms);
   const jobs = useActivityStore(s => s.jobs);
   const activeJobs = Object.values(jobs || {});
   const chiefJobs = activeJobs.filter(j => j.parentId === CHIEF_ID);
@@ -60,6 +61,17 @@ export function CoworkerSidebar({ onCollapse }) {
   useEffect(() => {
     fetchRooms();
   }, [fetchRooms]);
+
+  useEffect(() => {
+    const onRoomsChanged = () => { fetchRooms(); };
+    const onAgentsChanged = () => { fetchAgents(); };
+    window.addEventListener('hive:rooms-changed', onRoomsChanged);
+    window.addEventListener('hive:agents-changed', onAgentsChanged);
+    return () => {
+      window.removeEventListener('hive:rooms-changed', onRoomsChanged);
+      window.removeEventListener('hive:agents-changed', onAgentsChanged);
+    };
+  }, [fetchRooms, fetchAgents]);
 
   const loadSessions = useCallback(async (agentId) => {
     setLoadingSessions(prev => ({ ...prev, [agentId]: true }));
@@ -331,7 +343,7 @@ export function CoworkerSidebar({ onCollapse }) {
             <div className="space-y-0.5">
               {filteredRooms.map(room => {
                 const isActive = activeRoomId === room.id;
-                const anyWorking = (room.members || []).some(m => statuses[m.id] === 'streaming');
+                const anyWorking = activeRooms?.[room.id] === 'streaming';
                 return (
                   <button
                     key={room.id}

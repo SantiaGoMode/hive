@@ -2,13 +2,20 @@
 // notifying WebSocket and SSE listeners in real time.
 
 const active = new Map();       // concurrent DMs, room turns and assignments per agent
-const chats = new Map();        // only direct chats have a resumable WebSocket
+const chats = new Map();        // active resumable direct chat sessions
+const activeRooms = new Set();  // active resumable group chat rooms
 const jobs = new Map();         // jobId -> live worker job metadata
 const listeners = new Set();    // SSE response objects
 const sockets = new Set();
 
 function snapshot() {
-  return { type: 'activity_snapshot', active: getActive(), jobs: getActiveJobs(), chats: Object.fromEntries(chats) };
+  return {
+    type: 'activity_snapshot',
+    active: getActive(),
+    jobs: getActiveJobs(),
+    chats: Object.fromEntries(chats),
+    rooms: [...activeRooms],
+  };
 }
 
 function subscribeSocket(ws) {
@@ -54,6 +61,25 @@ function setIdle(agentId, sessionId = null) {
 
 function getActive() {
   return [...active.keys()];
+}
+
+function setRoomActive(roomId) {
+  if (!roomId) return;
+  const key = String(roomId);
+  if (activeRooms.has(key)) return;
+  activeRooms.add(key);
+  broadcast({ type: 'room_activity', roomId: key, status: 'streaming' });
+}
+
+function setRoomIdle(roomId) {
+  if (!roomId) return;
+  const key = String(roomId);
+  if (!activeRooms.delete(key)) return;
+  broadcast({ type: 'room_activity', roomId: key, status: 'idle' });
+}
+
+function getActiveRooms() {
+  return [...activeRooms];
 }
 
 function startJob(job) {
@@ -130,7 +156,12 @@ module.exports = {
   snapshot,
   subscribeSocket,
   sessionSaved: (agentId, sessionId) => broadcast({ type: 'session_saved', agentId, sessionId }),
+  agentsChanged: (agentId = null) => broadcast({ type: 'agents_changed', ...(agentId ? { agentId } : {}) }),
+  roomsChanged: (roomId = null) => broadcast({ type: 'rooms_changed', ...(roomId ? { roomId } : {}) }),
   getActiveChats: () => Object.fromEntries(chats),
+  getActiveRooms,
+  setRoomActive,
+  setRoomIdle,
   setActive,
   setIdle,
   getActive,

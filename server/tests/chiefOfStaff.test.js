@@ -127,15 +127,18 @@ test('chief runs an existing coworker and creates a real specialist coworker, sa
   assert.ok(!activity.getActive().includes(critic.id));
 });
 
-test('permanent hires are immediately assignable and cannot grant themselves management tools', async () => {
+test('permanent hires are immediately assignable, can receive coworker tools, and strip internal-only admin tools', async () => {
   const chief = ensureChief(chiefProfile('local'));
-  const turn = createChiefTurn(chief, { runWorker: async a => a.name });
-  const args = { name: 'Test planner', role: 'Planner', instructions: 'Plan launches', tools: ['agent_tools'] };
+  const ranTools = [];
+  const turn = createChiefTurn(chief, { runWorker: async a => { ranTools.push(a.tools); return a.name; } });
+  const args = { name: 'Test planner', role: 'Planner', instructions: 'Plan launches', tools: ['agent_tools', 'sandbox', 'hive_admin', 'colony_tools'] };
   const hire = await turn.execute('hire_coworker', args);
   assert.ok(hire.hired);
-  assert.deepEqual(readAgent(hire.id).tools, ['memory', 'web_search']);
+  assert.deepEqual(readAgent(hire.id).tools, ['agent_tools', 'sandbox']);
   assert.ok((await turn.execute('hire_coworker', args)).error);
   assert.deepEqual(await turn.execute('delegate_task', { coworker: hire.id, task: 'Plan' }), { name: args.name, response: args.name });
+  // Nested delegated runs still filter out agent_tools to avoid runaway delegation.
+  assert.deepEqual(ranTools[0], ['sandbox']);
 });
 
 test('rejects self, hidden workers, invalid tasks, empty results and runaway assignments', async () => {
@@ -586,4 +589,173 @@ test('chatRuns keeps a parallel Chief turn running across socket detach and repl
   const ws3 = socket();
   assert.equal(chatRuns.attachSubscriber(chief.id, ws3), false);
   assert.deepEqual(ws3.frames[0], { type: 'run_idle', sessionId: 'sess-detach-1' });
+});
+
+test('chief creates real Hive group chat rooms, normalizes aliases, broadcasts rooms_changed, and blocks forbidden members', async () => {
+  const rooms = require('../lib/rooms');
+  const chief = ensureChief(chiefProfile('local'));
+  const steward = writeAgent(null, { name: 'Room Steward', persona_role: 'Executive Assistant', model: 'local', tools: [] });
+  const hidden = writeAgent(null, { name: 'Hidden Room Member', model: 'local', ephemeral: true });
+  const turn = createChiefTurn(chief, {});
+  const activityEvents = [];
+  const listener = { write: raw => activityEvents.push(JSON.parse(raw.slice(6))) };
+  activity.addListener(listener);
+
+  try {
+    // Reject forbidden targets (self or hidden/ephemeral agents).
+    const selfErr = await turn.execute('create_group_chat', { name: 'Bad Room', members: [CHIEF_ID, steward.name] });
+    assert.match(selfErr.error, /Chief of Staff/);
+    const hiddenErr = await turn.execute('create_group_chat', { name: 'Bad Room 2', members: [hidden.id] });
+    assert.match(hiddenErr.error, /Unknown or ambiguous coworker/);
+
+    // Create a real room mixing an existing coworker (via object alias) and a new specialist role.
+    const created = await turn.execute('create_group_chat', {
+      title: 'Launch Sync',
+      topic: 'Coordinate the Q1 release',
+      coworkers: [{ name: steward.name }, 'Brand Designer'],
+    });
+    assert.equal(created.created, true);
+    assert.equal(created.name, 'Launch Sync');
+    assert.equal(created.topic, 'Coordinate the Q1 release');
+    assert.equal(created.url, `/room/${created.room_id}`);
+    assert.equal(created.members.length, 2);
+    assert.equal(created.new_coworkers.length, 1);
+    assert.equal(created.new_coworkers[0].name, 'Brand Designer');
+
+    // Room is actually persisted in SQLite and visible in list_group_chats.
+    const persisted = rooms.getRoom(created.room_id);
+    assert.ok(persisted);
+    assert.equal(persisted.members.length, 2);
+    assert.ok(persisted.member_ids.includes(steward.id));
+    assert.ok(persisted.member_ids.includes(created.new_coworkers[0].id));
+
+    const listed = await turn.execute('list_group_chats', {});
+    assert.ok(listed.rooms.some(r => r.id === created.room_id && r.name === 'Launch Sync'));
+
+    // Activity stream notified connected sidebars to refresh rooms.
+    assert.ok(activityEvents.some(e => e.type === 'rooms_changed' && e.roomId === created.room_id));
+
+    // Update the room (rename, topic, add new specialist, remove existing steward).
+    const updated = await turn.execute('update_group_chat', {
+      room: created.room_id,
+      name: 'Launch War Room',
+      topic: 'Ship v2.2.1 cleanly',
+      add_members: ['QA Engineer'],
+      remove_members: [steward.name],
+    });
+    assert.equal(updated.updated, true);
+    assert.equal(updated.name, 'Launch War Room');
+    assert.equal(updated.topic, 'Ship v2.2.1 cleanly');
+    assert.equal(updated.members.length, 2);
+    assert.ok(updated.members.some(m => m.name === 'Brand Designer'));
+    assert.ok(updated.members.some(m => m.name === 'QA Engineer'));
+    assert.ok(!updated.members.some(m => m.id === steward.id));
+
+    // Delete the room and verify persistence + rooms_changed broadcast.
+    const deleted = await turn.execute('delete_group_chat', { room: 'Launch War Room' });
+    assert.equal(deleted.deleted, true);
+    assert.equal(rooms.getRoom(created.room_id), null);
+    assert.ok(activityEvents.filter(e => e.type === 'rooms_changed' && e.roomId === created.room_id).length >= 3);
+  } finally {
+    activity.removeListener(listener);
+  }
+});
+
+test('chief has full coworker management permissions (list, inspect, hire, update, memory, delete) and broadcasts agents_changed', async () => {
+  const { readMemory } = require('../lib/tools/shared');
+  const chief = ensureChief(chiefProfile('local'));
+  const unmodeled = writeAgent(null, { name: 'Unmodeled Draft', persona_role: 'Draft Role', model: '' });
+  const hidden = writeAgent(null, { name: 'Hidden Managed', model: 'local', ephemeral: true });
+  const turn = createChiefTurn(chief, {});
+  const activityEvents = [];
+  const listener = { write: raw => activityEvents.push(JSON.parse(raw.slice(6))) };
+  activity.addListener(listener);
+
+  try {
+    // list_team includes unmodeled coworkers so Chief can fix them, while excluding self and hidden agents.
+    const teamList = await turn.execute('list_team', {});
+    assert.ok(teamList.coworkers.some(c => c.id === unmodeled.id && c.model === ''));
+    assert.ok(!teamList.coworkers.some(c => c.id === CHIEF_ID || c.id === hidden.id));
+
+    // list_models returns structured model entries.
+    const models = await turn.execute('list_models', {});
+    assert.ok(Array.isArray(models.models));
+
+    // Full-config hire_coworker with aliases (system_prompt, persona_role) + MEMORY.md.
+    const hired = await turn.execute('hire_coworker', {
+      name: 'Full Config Analyst',
+      persona_role: 'Strategy Lead',
+      personality: 'Crisp and skeptical',
+      description: 'Leads strategy reviews',
+      system_prompt: 'Challenge assumptions.',
+      tools: ['memory', 'web_search', 'sandbox', 'agent_tools', 'hive_admin'],
+      skills: ['research-brief'],
+      temperature: 0.4,
+      max_tokens: 2048,
+      context_length: 16384,
+      reasoning: true,
+      avatar_color: '#10b981',
+      memory: 'Prefers bullet summaries.',
+    });
+    assert.equal(hired.hired, true);
+    assert.deepEqual(hired.tools, ['memory', 'web_search', 'sandbox', 'agent_tools']);
+    assert.ok(activityEvents.some(e => e.type === 'agents_changed' && e.agentId === hired.id));
+
+    // get_coworker inspects all fields including MEMORY.md.
+    const inspected = await turn.execute('get_coworker', { coworker: 'Full Config Analyst' });
+    assert.equal(inspected.coworker.id, hired.id);
+    assert.equal(inspected.coworker.role, 'Strategy Lead');
+    assert.equal(inspected.coworker.personality, 'Crisp and skeptical');
+    assert.equal(inspected.coworker.system_prompt, 'Challenge assumptions.');
+    assert.equal(inspected.coworker.temperature, 0.4);
+    assert.equal(inspected.coworker.max_tokens, 2048);
+    assert.equal(inspected.coworker.context_length, 16384);
+    assert.equal(inspected.coworker.reasoning, true);
+    assert.equal(inspected.coworker.avatar_color, '#10b981');
+    assert.deepEqual(inspected.coworker.skills, ['research-brief']);
+    assert.equal(inspected.coworker.memory, 'Prefers bullet summaries.');
+
+    // update_coworker modifies fields + MEMORY.md and persists them.
+    const updated = await turn.execute('update_coworker', {
+      coworker: hired.id,
+      name: 'Senior Strategy Lead',
+      temperature: 0.2,
+      reasoning: false,
+      add_tools: ['media'],
+      remove_tools: ['agent_tools'],
+      memory_md: 'Updated strategic context.',
+    });
+    assert.equal(updated.updated, true);
+    assert.equal(updated.name, 'Senior Strategy Lead');
+    assert.equal(updated.temperature, 0.2);
+    assert.equal(updated.reasoning, false);
+    assert.deepEqual(updated.tools, ['memory', 'web_search', 'sandbox', 'media']);
+    const saved = readAgent(hired.id);
+    assert.equal(saved.name, 'Senior Strategy Lead');
+    assert.equal(readMemory(saved.workspace), 'Updated strategic context.');
+
+    // Rejects duplicate name and unconfigured cloud provider keys cleanly.
+    const dupErr = await turn.execute('update_coworker', { coworker: unmodeled.id, name: 'Senior Strategy Lead' });
+    assert.match(dupErr.error, /already named/i);
+    const keyErr = await turn.execute('update_coworker', { coworker: unmodeled.id, model: 'anthropic/claude-sonnet-4-6' });
+    assert.match(keyErr.error, /API key is not set/i);
+
+    // Chief can inspect and update its own settings, but cannot delete itself or hidden agents.
+    const selfUpdate = await turn.execute('update_coworker', { coworker: CHIEF_ID, temperature: 0.25 });
+    assert.equal(selfUpdate.updated, true);
+    assert.equal(readAgent(CHIEF_ID).temperature, 0.25);
+
+    const selfDelErr = await turn.execute('delete_coworker', { coworker: CHIEF_ID });
+    assert.match(selfDelErr.error, /cannot be deleted/i);
+    const hiddenDelErr = await turn.execute('delete_coworker', { coworker: hidden.id });
+    assert.match(hiddenDelErr.error, /Unknown or ambiguous coworker/i);
+
+    // delete_coworker permanently removes a regular coworker and broadcasts agents_changed.
+    const deleted = await turn.execute('delete_coworker', { coworker: 'Senior Strategy Lead' });
+    assert.equal(deleted.deleted, true);
+    assert.equal(readAgent(hired.id), null);
+    assert.ok(activityEvents.filter(e => e.type === 'agents_changed' && e.agentId === hired.id).length >= 3);
+  } finally {
+    activity.removeListener(listener);
+  }
 });

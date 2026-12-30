@@ -212,7 +212,16 @@ describe('Ollama memory budgeting', () => {
     assert.equal(size(opts, [{ role: 'system', content: 's'.repeat(1500) }, ...messages], [{ description: 't'.repeat(7000) }], 8192), 8192);
     // Large schemas, long ASCII/CJK prompts, images, and big output budgets keep the full 32K window.
     assert.equal(size(opts, messages, [{ description: 'x'.repeat(15000) }], 8192), 32768);
-    assert.equal(size(opts, messages, [{ description: 'x'.repeat(30000) }], 16384), 32768);
+    assert.equal(size(opts, messages, [{ description: 'x'.repeat(36000) }], 16384), 32768);
+    // Chief of Staff's full 13-tool definitions + guidance fit on the 8K local window.
+    const { ensureChief } = require('../lib/agentParser');
+    const { chiefProfile, createChiefTurn } = require('../lib/chiefOfStaff');
+    const { getToolDefinitions } = require('../lib/agentTools');
+    const chief = ensureChief(chiefProfile('qwen3:8b'));
+    const turn = createChiefTurn(chief, {});
+    const chiefTools = [...getToolDefinitions(chief.tools), ...turn.definitions];
+    const chiefMsgs = [{ role: 'system', content: chief.system_prompt + '\n\n' + turn.guidance }, ...messages];
+    assert.equal(size(opts, chiefMsgs, chiefTools, 8192), 8192);
     assert.equal(size(opts, [{ content: '猫'.repeat(6000) }], [], 16384), 32768);
     assert.equal(size(opts, [{ content: '猫'.repeat(2000) }], [], 8192), 32768);
     assert.equal(size(opts, [{ content: [{ type: 'image' }] }], [], 8192), 32768);
